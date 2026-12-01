@@ -1,6 +1,6 @@
 ```
 
-monitors.lua
+vidgex-shell-conf/monitors.lua
 
 # Compiled and build artifacts
 *.pyc
