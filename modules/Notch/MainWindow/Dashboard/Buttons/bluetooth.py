@@ -17,7 +17,7 @@ from services.bluetooth import bluez, KnownStore, GhostDevice, get_dev_name, dis
 
 _YES_NO = {None: "Unknown", True: "Yes", False: "No"}
 _PAGE_TITLES = {"main": "Bluetooth", "saved": "Saved Devices"}
-
+_PAGE_TRANSITION_MS = 480
 
 def _cancel(source):
     if source is not None:
@@ -194,7 +194,9 @@ class BluetoothConnections(Box):
         )
 
         self.lists_stack = Stack(
-            transition_type="slide-left-right", h_expand=True, v_expand=True, v_align="fill",
+            transition_type="slide-left-right",
+            transition_duration=_PAGE_TRANSITION_MS,
+            h_expand=True, v_expand=True, v_align="fill",
         )
 
         self.connected_box = Box(spacing=2, orientation="vertical")

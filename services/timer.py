@@ -20,6 +20,7 @@ _MAX_SECONDS = 86400
 _SCROLL_STEP = 0.25
 _SCROLL_DIRECTIONS = {Gdk.ScrollDirection.UP: 1, Gdk.ScrollDirection.DOWN: -1}
 _SAVE_DELAY_MS = 500
+_MIN_SLIDE_MS = 300
 
 
 def _cancel(source_id):
@@ -78,6 +79,7 @@ def _dis(ws, disabled: bool):
     for w in ws:
         (w.add_style_class if disabled else w.remove_style_class)("disabled")
 
+
 def _get_all_labels(widget) -> list:
     if isinstance(widget, Label):
         return [widget]
@@ -85,21 +87,78 @@ def _get_all_labels(widget) -> list:
         return [lbl for child in widget.get_children() for lbl in _get_all_labels(child)]
     return []
 
+
 def _content(ic: Label, title_box: Box) -> Box:
     return Box(h_align="start", v_align="center", spacing=10, children=(ic, title_box))
+
+
+class _SlideLabel(Gtk.Stack):
+    """Две накладываемые метки, между которыми идёт горизонтальный слайд.
+
+    direction > 0 — значение выросло: новая метка приезжает справа налево;
+    direction < 0 — значение уменьшилось: новая метка приезжает слева направо;
+    direction == 0 — без анимации.
+    """
+
+    def __init__(self, label_name: str, text: str):
+        super().__init__(
+            transition_type=Gtk.StackTransitionType.NONE,
+            transition_duration=_MIN_SLIDE_MS,
+            homogeneous=True,
+        )
+        # Обе метки имеют одно и то же имя, поэтому CSS
+        # #<prefix>-timer-hh / #<prefix>-timer-mm применяется к обеим.
+        self._lbls = (
+            Label(name=label_name, label=text, xalign=0.5),
+            Label(name=label_name, label=text, xalign=0.5),
+        )
+        self._idx = 0
+        self._text = text
+        for lbl in self._lbls:
+            self.add(lbl)
+        self.show_all()
+        self.set_visible_child(self._lbls[0])
+
+    @property
+    def labels(self) -> tuple:
+        return self._lbls
+
+    def set_text(self, text: str, direction: int = 0) -> None:
+        if text == self._text:
+            return
+        self._text = text
+        self._idx ^= 1
+        lbl = self._lbls[self._idx]
+        lbl.set_label(text)
+
+        if direction > 0:
+            tt = Gtk.StackTransitionType.SLIDE_LEFT     # увеличение: справа налево
+        elif direction < 0:
+            tt = Gtk.StackTransitionType.SLIDE_RIGHT    # уменьшение: слева направо
+        else:
+            tt = Gtk.StackTransitionType.NONE
+
+        # Тип перехода задаётся до смены видимого child
+        self.set_transition_type(tt)
+        self.set_visible_child(lbl)
 
 
 class TimerWidget(Box):
     def __init__(self, name_prefix: str):
         super().__init__(orientation="v", v_align="center", h_align="center")
-        self.hh_label = Label(name=f"{name_prefix}-timer-hh", label="00", xalign=0.5)
-        self.mm_label = Label(name=f"{name_prefix}-timer-mm", label="05", xalign=0.5)
-        self.add(self.hh_label)
-        self.add(self.mm_label)
+        self.hh_stack = _SlideLabel(f"{name_prefix}-timer-hh", "00")
+        self.mm_stack = _SlideLabel(f"{name_prefix}-timer-mm", "05")
+        self.add(self.hh_stack)
+        self.add(self.mm_stack)
 
-        self._last_str = ""
+        self._last_str: str | None = None
+        self._last_total: int | None = None
 
-    def update_time(self, total_seconds: int):
+    @property
+    def labels(self) -> tuple:
+        return (*self.hh_stack.labels, *self.mm_stack.labels)
+
+    def update_time(self, total_seconds: int, animate: bool = True):
         total_minutes = total_seconds // 60
         hh = min(24, total_minutes // 60)
         mm = total_minutes % 60 if hh < 24 else 0
@@ -107,9 +166,18 @@ class TimerWidget(Box):
         if time_str == self._last_str:
             return
 
+        # Направление считаем по общему значению, а не по каждой цифре отдельно:
+        # иначе переход 59 → 00 минут (при росте часа) выглядел бы как уменьшение.
+        total = hh * 60 + mm
+        direction = 0
+        # Самое первое выставление значения — без анимации
+        if animate and self._last_total is not None:
+            direction = 1 if total > self._last_total else -1
+
         self._last_str = time_str
-        self.hh_label.set_label(f"{hh:02d}")
-        self.mm_label.set_label(f"{mm:02d}")
+        self._last_total = total
+        self.hh_stack.set_text(f"{hh:02d}", direction)
+        self.mm_stack.set_text(f"{mm:02d}", direction)
 
 
 class TimerSplitButton(Box):
@@ -152,8 +220,7 @@ class TimerSplitButton(Box):
             self.icon,
             self.status_button,
             self.timer_button,
-            self.timer_widget.hh_label,
-            self.timer_widget.mm_label,
+            *self.timer_widget.labels,
             *_get_all_labels(title_widget),
         )
         self._dis_ui(True)

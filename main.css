@@ -1,7 +1,6 @@
-@import url("./styles/bar.css");
-@import url("./styles/colors.css");
-@import url("./styles/dock.css");
-@import url("./styles/notch.css");
+@import url("./modules/bar.css");
+@import url("./modules/notch.css");
+@import url("./services/Colors/colors.css");
 
 
 * {
@@ -36,43 +35,6 @@ tooltip > * {
   background-color: alpha(black, 0.5);
 }
 
-#update-window {
-  background: linear-gradient(
-    135deg,
-    var(--primary) 0%,
-    var(--primary) 1%,
-    var(--shadow) 1%,
-    var(--shadow) 2%,
-    var(--outline) 2%,
-    var(--outline) 3%,
-    var(--shadow) 3%,
-    var(--shadow) 4%,
-    var(--surface-bright) 4%,
-    var(--surface-bright) 5%,
-    var(--shadow) 5%,
-    var(--shadow) 6%,
-    var(--surface) 6%,
-    var(--surface) 7%,
-    var(--shadow) 7%,
-    var(--shadow) 8%,
-    var(--shadow) 93%,
-    var(--surface) 93%,
-    var(--surface) 94%,
-    var(--shadow) 94%,
-    var(--shadow) 95%,
-    var(--surface-bright) 95%,
-    var(--surface-bright) 96%,
-    var(--shadow) 96%,
-    var(--shadow) 97%,
-    var(--outline) 97%,
-    var(--outline) 98%,
-    var(--shadow) 98%,
-    var(--shadow) 99%,
-    var(--primary) 99%,
-    var(--primary) 100%
-  );
-  border-radius: 12px; 
-}
 
 #update-button {
   background-color: var(--primary);

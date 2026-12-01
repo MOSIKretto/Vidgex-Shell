@@ -46,9 +46,10 @@ class Notch(Window):
             for name in ("workspace", "activewindow", "closewindow", "focusedmon")
         ]
         self.connect("destroy", lambda _: [conn.disconnect(i) for i in ids])
+
         self.compact.connect(
             "button-press-event",
-            lambda *_: self.toggle_notch("dashboard") or True,
+            lambda *_: self.toggle_notch() or True,
         )
         self._conn = conn
 
@@ -197,18 +198,33 @@ class Notch(Window):
         if self._cw == "notification":
             self._close_panel()
 
-    def toggle_notch(self, name: str) -> None:
-        if self._cw == name:
+    def toggle_notch(self, name: str | None = None) -> None:
+        """
+        name is None  -> переключить notch: если открыт, закрыть,
+                         если закрыт, открыть последнюю использованную вкладку.
+        name задан    -> открыть конкретную вкладку/апплет
+                         (повторный вызов с тем же именем закрывает notch).
+        """
+        if name is None:
+            # Открыт основной панелью (не уведомлением) — закрываем
+            if self._cw not in (None, "notification"):
+                self.close_notch()
+                return
+            name = self.main_window.current_section
+        elif self._cw == name:
             self.close_notch()
             return
 
         self._open_panel()
         self.keyboard_mode = "exclusive"
         self.stack.set_visible_child(self.main_window)
+
         if name in APPLET_MAP:
             self.main_window.go_to_section("dashboard")
             dashboard = self.main_window.dashboard
-            dashboard.applet_stack.set_visible_child(getattr(dashboard, APPLET_MAP[name]))
+            dashboard.applet_stack.set_visible_child(
+                getattr(dashboard, APPLET_MAP[name])
+            )
         else:
             self.main_window.go_to_section(name)
         self._cw = name

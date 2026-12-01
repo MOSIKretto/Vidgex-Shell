@@ -1,0 +1,414 @@
+@import url("./modules/Notch/MainWindow/Monitors/Settings/breakout.css");
+
+
+/* ================= MONITORS ROOT ================= */
+#monitors {
+    background-color: transparent;
+    background-image: none;
+    padding: 0;
+}
+
+
+/* ================= MONITOR SETTINGS (LEFT PANEL) ================= */
+#monitor-settings {
+    border-radius: 12px;
+    border: 4px solid var(--surface);
+    padding: 8px;
+    background-color: transparent;
+}
+
+#monitor-settings:disabled {
+    opacity: 0.5;
+}
+
+#monitor-settings-label {
+    color: var(--outline);
+    font-size: 9pt;
+    font-weight: bold;
+    padding-left: 2px;
+}
+
+/* Компенсация скрытой нижней границы, чтобы кнопка не прыгала по высоте */
+#mixer-ctrl-btn.open {
+    padding-bottom: 4px;
+}
+
+
+/* ================= MONITOR DEVICES LIST (под Rotation) ================= */
+#monitor-devices-scroll,
+#monitor-devices-scroll viewport,
+#monitor-devices-list {
+    background-color: transparent;
+    background-image: none;
+    border: none;
+    box-shadow: none;
+}
+
+/* тонкий скроллбар поверх содержимого */
+#monitor-devices-scroll scrollbar {
+    background: transparent;
+    border: none;
+    box-shadow: none;
+}
+
+#monitor-devices-scroll scrollbar trough {
+    min-width: 4px;
+    background: transparent;
+    border: none;
+}
+
+#monitor-devices-scroll scrollbar slider {
+    min-width: 4px;
+    min-height: 24px;
+    border: none;
+    border-radius: 99px;
+    background-color: var(--outline);
+    box-shadow: none;
+}
+
+#monitor-devices-scroll scrollbar slider:hover {
+    background-color: var(--primary);
+}
+
+/* строка устройства */
+#monitor-device-row,
+#monitor-device-row-active {
+    background-image: none;
+    box-shadow: none;
+    min-width: 0;
+    min-height: 0;
+    padding: 4px 8px;
+    border-radius: 10px;
+    border: 2px solid var(--surface);
+    background-color: var(--surface);
+    transition: background-color 180ms ease,
+                border-color     180ms ease;
+}
+
+#monitor-device-row:hover {
+    background-color: var(--surface-bright);
+    border-color: var(--outline);
+}
+
+#monitor-device-row-active {
+    background-color: var(--surface-bright);
+    border-color: var(--primary);
+}
+
+#monitor-device-row-active:hover {
+    border-color: var(--foreground);
+}
+
+/* иконка */
+#monitor-device-icon {
+    font-family: "tabler-icons";
+    font-size: 16px;
+    color: var(--outline);
+    transition: color 180ms ease;
+}
+
+#monitor-device-row:hover #monitor-device-icon {
+    color: var(--foreground);
+}
+
+#monitor-device-row-active #monitor-device-icon {
+    color: var(--primary);
+}
+
+#monitor-device-row-active:hover #monitor-device-icon {
+    color: var(--foreground);
+}
+
+/* заголовок */
+#monitor-device-title {
+    font-family: monospace;
+    font-size: 10pt;
+    font-weight: bold;
+    color: var(--outline);
+    transition: color 180ms ease;
+}
+
+#monitor-device-row:hover #monitor-device-title {
+    color: var(--foreground);
+}
+
+#monitor-device-row-active #monitor-device-title {
+    color: var(--primary);
+}
+
+#monitor-device-row-active:hover #monitor-device-title {
+    color: var(--foreground);
+}
+
+/* подзаголовок: имя монитора или модель */
+#monitor-device-sub {
+    font-family: monospace;
+    font-size: 8pt;
+    font-weight: 600;
+    color: var(--outline);
+    opacity: 0.75;
+}
+
+#monitor-device-row:hover #monitor-device-sub,
+#monitor-device-row-active #monitor-device-sub {
+    color: var(--foreground);
+    opacity: 0.6;
+}
+
+/* пустой список */
+#monitor-devices-empty {
+    color: var(--outline);
+    font-size: 9pt;
+    font-weight: bold;
+    font-family: monospace;
+}
+
+
+/* ================= DEVICE CANVAS (CENTER) ================= */
+#monitors-canvas {
+    border: none;
+    outline: none;
+    box-shadow: none;
+    border-radius: 12px;
+    background-color: transparent;
+    margin: 0 8px;
+}
+
+#monitors-canvas.grid-dot {
+    background-color: var(--surface-bright);
+    border-radius: 99px;
+}
+
+#monitors-canvas.monitor-icon {
+    font-family: "tabler-icons";
+    color: var(--outline);
+}
+
+#monitors-canvas.monitor-icon:hover {
+    color: var(--foreground);
+}
+
+#monitors-canvas.monitor-icon:selected {
+    color: var(--primary);
+}
+
+#monitors-canvas.monitor-icon:selected:hover {
+    color: var(--foreground);
+}
+
+#monitors-canvas.monitor-label {
+    font-family: monospace;
+    font-size: 10pt;
+    font-weight: bold;
+    color: var(--outline);
+}
+
+#monitors-canvas.monitor-label:hover {
+    color: var(--foreground);
+}
+
+#monitors-canvas.monitor-label:selected {
+    color: var(--primary);
+}
+
+#monitors-canvas.monitor-label:selected:hover {
+    color: var(--foreground);
+}
+
+
+/* ================= WALLPAPERS (RIGHT PANEL) ================= */
+#wallpapers {
+    border-radius: 12px;
+    border: 4px solid var(--surface);
+    padding: 8px;
+    background-color: transparent;
+}
+
+#wallpapers-carousel {
+    background-color: transparent;
+}
+
+#wallpapers-carousel.wallpaper-card {
+    background-color: var(--surface);
+    border-radius: 14px;
+    border: 2px solid var(--surface);
+    box-shadow: none;
+}
+
+#wallpapers-carousel.wallpaper-card:selected {
+    background-color: var(--surface-bright);
+    border-radius: 14px;
+    border: 3px solid var(--primary);
+    box-shadow: none;
+}
+
+/* превью в проводнике папок: картинка во всю карточку, без фона и обводки.
+   Радиус отсюда же использует Python для клипа картинки. */
+#wallpapers-carousel.wallpaper-card.wallpaper-thumb {
+    background-color: transparent;
+    border: none;
+    border-radius: 14px;
+    box-shadow: none;
+}
+
+#wallpapers-carousel.wallpaper-badge {
+    background-color: var(--primary);
+    color: var(--shadow);
+    border-radius: 8px;
+    font-size: 8pt;
+    font-weight: bold;
+}
+
+#wallpapers-carousel.wallpaper-empty {
+    color: var(--outline);
+    font-size: 10pt;
+    font-weight: bold;
+    font-family: monospace;
+}
+
+
+/* ================= FOLDER PICKER & TOP BAR ================= */
+#wallpapers-folder,
+#wallpapers-dir-btn {
+    background-image: none;
+    box-shadow: none;
+    padding: 2px 8px;
+    background-color: var(--surface);
+    border: 2px solid var(--outline);
+    border-radius: 10px;
+    min-width: 0;
+    min-height: 22px;
+    transition: background-color 180ms ease,
+                border-color     180ms ease;
+}
+
+#wallpapers-folder label,
+#wallpapers-dir-btn label {
+    color: var(--outline);
+    font-size: 12px;
+    font-weight: 700;
+    min-width: 0;
+}
+
+#wallpapers-folder:hover,
+#wallpapers-dir-btn:hover {
+    background-color: var(--surface-bright);
+    border-color: var(--primary);
+}
+
+#wallpapers-folder:hover label,
+#wallpapers-dir-btn:hover label {
+    color: var(--foreground);
+}
+
+#wallpapers-folder:active,
+#wallpapers-dir-btn:active {
+    background-color: var(--primary);
+    border-color: var(--primary);
+}
+
+#wallpapers-folder:active label,
+#wallpapers-dir-btn:active label {
+    color: var(--shadow);
+}
+
+#wallpapers-folder.active {
+    background-color: var(--primary);
+    border-color: var(--primary);
+    box-shadow: none;
+}
+
+#wallpapers-folder.active label {
+    color: var(--shadow);
+}
+
+#wallpapers-folder.active:hover {
+    background-color: var(--foreground);
+    border-color: var(--foreground);
+}
+
+#wallpapers-folder.active:hover label {
+    color: var(--shadow);
+}
+
+#wallpapers-dir-btn:disabled {
+    opacity: 0.35;
+}
+
+#wallpapers-path {
+    background-color: var(--surface);
+    border: 1px solid transparent;
+    border-radius: 12px;
+    color: var(--outline);
+    padding: 4px 10px;
+    font-size: 12px;
+    font-family: monospace;
+    font-weight: 600;
+    min-height: 24px;
+}
+
+
+/* ================= FOLDER LIST ================= */
+#wallpapers-dirs {
+    background-color: transparent;
+}
+
+#wallpapers-dirs scrolledwindow,
+#wallpapers-dirs scrollbar,
+#wallpapers-dirs scrollbar trough,
+#wallpapers-dirs scrollbar slider {
+    min-width: 0;
+    min-height: 0;
+    border: none;
+    background: transparent;
+    box-shadow: none;
+}
+
+#wallpapers-dirs list {
+    background-color: transparent;
+}
+
+#wallpapers-dirs row {
+    padding: 8px 12px;
+    border-radius: 12px;
+    background-color: var(--surface);
+    border: 1px solid transparent;
+    margin: 2px 0;
+    box-shadow: none;
+    transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+#wallpapers-dirs row label {
+    font-size: 13px;
+    font-family: monospace;
+    font-weight: 600;
+    color: var(--foreground);
+}
+
+#wallpapers-dirs row:hover {
+    background-color: var(--surface-bright);
+    border-color: var(--primary);
+}
+
+#wallpapers-dirs row:hover label {
+    color: var(--primary);
+}
+
+#wallpapers-dirs row:selected,
+#wallpapers-dirs row:active {
+    background-color: var(--primary);
+    border-color: var(--primary);
+}
+
+#wallpapers-dirs row:selected label,
+#wallpapers-dirs row:active label {
+    color: var(--shadow);
+    font-weight: 800;
+}
+
+#wallpapers-carousel.wallpaper-card.wallpaper-thumb:selected {
+    background-color: transparent;
+    border: 2px solid var(--primary);
+    border-radius: 14px;
+    box-shadow: none;
+}

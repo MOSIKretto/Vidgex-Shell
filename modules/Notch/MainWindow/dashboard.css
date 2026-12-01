@@ -1,0 +1,225 @@
+@import url("./modules/Notch/MainWindow/Dashboard/buttons.css");
+@import url("./modules/Notch/MainWindow/Dashboard/calendar.css");
+@import url("./modules/Notch/MainWindow/Dashboard/controls.css");
+@import url("./modules/Notch/MainWindow/Dashboard/metrics.css");
+@import url("./modules/Notch/MainWindow/Dashboard/systemtray.css");
+@import url("./modules/Notch/MainWindow/Dashboard/time.css");
+@import url("./modules/Notch/MainWindow/Dashboard/notification.css");
+
+/* ==========================================================
+   METRICS
+   ========================================================== */
+
+/* --- Цвет иконки по нагрузке (ok / warn / crit) --- */
+.metric label {
+    color: var(--primary);
+}
+
+.metric.warn label {
+    color: var(--tertiary);
+}
+
+.metric.crit label {
+    color: var(--error);
+}
+
+/* --- Отступ сверху: укорачивает шкалу на 2px --- */
+.metric-bar {
+    margin-top: 8px;
+}
+
+/* --- Скрываем ползунок, сбрасываем рамки темы --- */
+.metric-bar slider,
+.metric-bar:disabled slider {
+    min-width: 0;
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+    border: none;
+    background: none;
+    box-shadow: none;
+    opacity: 0;
+}
+
+.metric-bar trough,
+.metric-bar:disabled trough,
+.metric-bar trough highlight,
+.metric-bar:disabled trough highlight {
+    border: none;
+    outline: none;
+    box-shadow: none;
+}
+
+/* --- Фон шкалы --- */
+.metric-bar trough,
+.metric-bar:disabled trough {
+    min-width: 10px;
+    border-radius: 5px;
+    background-color: var(--surface);
+    background-image: none;
+}
+
+/* --- Заполненная часть --- */
+.metric-bar trough highlight,
+.metric-bar:disabled trough highlight {
+    border-radius: 5px;
+    background-color: var(--primary);
+    background-image: none;
+}
+
+.metric.warn .metric-bar trough highlight,
+.metric.warn .metric-bar:disabled trough highlight {
+    background-color: var(--tertiary);
+}
+
+.metric.crit .metric-bar trough highlight,
+.metric.crit .metric-bar:disabled trough highlight {
+    background-color: var(--error);
+}
+
+
+#box-1,
+#box-2,
+#box-3,
+#box-x {
+    border-radius: 12px;
+    background-color: var(--surface);
+}
+
+#container-1,
+#container-2,
+#container-3 {
+    border-radius: 12px;
+}
+
+#box-3 {
+    min-width: 88px;
+}
+
+#box-x {
+    min-height: 28px;
+}
+
+/* ==========================================================
+   SWITCHER
+   ========================================================== */
+
+/* --- Сброс системной склейки GTK (.linked) --- */
+/* Фон switcher ОБЯЗАТЕЛЬНО прозрачный, иначе он закроет индикатор */
+#switcher,
+#switcher.stack-switcher,
+#switcher.linked {
+    background-color: transparent;
+    background-image: none;
+    border: none;
+    box-shadow: none;
+}
+
+#switcher.stack-switcher > button,
+#switcher.linked > button,
+#switcher.linked > button:first-child,
+#switcher.linked > button:last-child,
+#switcher.linked > button:not(:first-child),
+#switcher.linked > button:not(:last-child) {
+    border: none;
+    box-shadow: none;
+    outline: none;
+    background-image: none;
+    border-radius: 12px;
+}
+
+/* --- Скользящий индикатор (рисуется под кнопками) --- */
+#switcher-indicator {
+    background-color: var(--surface);
+    background-image: none;
+    border: none;
+    border-radius: 12px;
+}
+
+/* --- Вкладки --- */
+#switcher.stack-switcher > button:not(#close-notch-button) {
+    padding: 4px 12px;
+    background-color: transparent;
+    box-shadow: none;
+    outline: none;
+    transition: background-color 250ms ease-out;
+}
+
+#switcher.stack-switcher > button:not(#close-notch-button) label {
+    font-weight: bold;
+    transition: color 300ms ease-out;
+}
+
+/* Активная вкладка: фон рисует индикатор, здесь меняется только цвет текста */
+#switcher.stack-switcher > button:not(#close-notch-button):checked,
+#switcher.stack-switcher > button:not(#close-notch-button):checked:hover,
+#switcher.stack-switcher > button:not(#close-notch-button):checked:active {
+    background-color: transparent;
+}
+
+#switcher.stack-switcher > button:not(#close-notch-button):checked label {
+    color: var(--primary);
+}
+
+/* Наведение: только на неактивные вкладки, чтобы не перекрывать индикатор */
+#switcher.stack-switcher > button:not(#close-notch-button):not(:checked):hover,
+#switcher.stack-switcher > button:not(#close-notch-button):not(:checked):active {
+    background-color: var(--surface-bright);
+}
+
+/* Когда фокус на Close: текст активной вкладки возвращается к обычному цвету */
+#switcher.close-focused > button:not(#close-notch-button):checked label {
+    color: var(--foreground);
+}
+
+/* --- Кнопка закрытия --- */
+#switcher #close-notch-button {
+    padding: 4px 10px;
+    border-radius: 12px;
+    border: none;
+    box-shadow: none;
+    outline: none;
+    margin: 0;
+    background-color: transparent;
+    background-image: none;
+    transition: background-color 250ms ease-out;
+}
+
+#switcher #close-notch-button image {
+    color: var(--foreground);
+    transition: color 300ms ease-out;
+}
+
+/* Наведение мыши (если кнопка не выбрана стрелками) */
+#switcher #close-notch-button:hover:not(.focused),
+#switcher #close-notch-button:active:not(.focused) {
+    background-color: var(--surface-bright);
+}
+
+/* Выбрана стрелками: фон рисует индикатор, здесь только цвет иконки */
+#switcher #close-notch-button.focused,
+#switcher #close-notch-button.focused:hover,
+#switcher #close-notch-button.focused:active {
+    background-color: transparent;
+}
+
+#switcher #close-notch-button.focused image,
+#switcher #close-notch-button:active image {
+    color: var(--primary);
+}
+
+/* ==========================================================
+   Прочее
+   ========================================================== */
+
+#metrics {
+    border-radius: 12px;
+    border: 4px solid var(--surface);
+    padding: 8px;
+}
+
+#applet-stack {
+    border-radius: 12px;
+    border: 4px solid var(--surface);
+    padding: 4px;
+}

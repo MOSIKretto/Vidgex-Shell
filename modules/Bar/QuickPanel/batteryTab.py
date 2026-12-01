@@ -1,9 +1,11 @@
 import math
 import os
 
+
 import gi
 gi.require_version("PangoCairo", "1.0")
 gi.require_version("Gdk", "3.0")
+
 
 from fabric.widgets.box import Box
 from fabric.widgets.button import Button
@@ -11,6 +13,7 @@ from fabric.widgets.eventbox import EventBox
 from fabric.widgets.label import Label
 from fabric.widgets.revealer import Revealer
 from gi.repository import GLib, Gio, Gdk, Gtk, PangoCairo
+
 
 from services.bluetooth import Subscriptions, battery_percentage, device_slot
 import services.icons as icons
@@ -24,20 +27,21 @@ _RETRY_DELAY_MS = 2000
 _THRESHOLD_PANEL_TRANSITION_MS = 480
 _SLIDER_COL_WIDTH_PX = 157
 _HEADER_HEIGHT_PX = 16
+_TWO_PI = 2 * math.pi
 
-_TICK_BELOW_CLASS = "below-threshold"
-_TICK_AT_CLASS = "at-threshold"
-_TICK_ABOVE_CLASS = "above-threshold"
-_TICK_STATE_CLASSES = (_TICK_BELOW_CLASS, _TICK_AT_CLASS, _TICK_ABOVE_CLASS)
 
 _THRESH_STEP = 10
 _THRESH_MIN = _THRESH_STEP
 _THRESH_MAX = 100
 _THRESH_DEFAULT = 20
-_THRESH_CONFIG_DIR = os.path.join(GLib.get_user_config_dir(), "vidgex-shell")
+_THRESH_CONFIG_DIR = os.path.join(GLib.get_user_cache_dir(), "vidgex-shell")
 _THRESH_CONFIG_PATH = os.path.join(_THRESH_CONFIG_DIR, "battery_threshold")
+_THRESH_ANIM_MS = 280
+_THRESH_DRAG_ANIM_MS = 140
+
 
 _UNSET = object()
+
 
 _MODE_PULSE_SPEC = {
     "power-saver": (
@@ -54,16 +58,17 @@ _MODE_PULSE_SPEC = {
     ),
 }
 
+
 _MODE_TITLES = {
     "power-saver": "Power Saver Mode",
     "balanced": "Balanced Mode",
     "performance": "Performance Mode",
 }
 
-_THRESH_ANIM_MS = 280
 
 def _ease_out_cubic(t: float) -> float:
     return 1.0 - (1.0 - t) ** 3
+
 
 def _set_css_class(widget: Gtk.Widget, cls_name: str, enabled: bool) -> bool:
     ctx = widget.get_style_context()
@@ -74,6 +79,7 @@ def _set_css_class(widget: Gtk.Widget, cls_name: str, enabled: bool) -> bool:
     else:
         ctx.remove_class(cls_name)
     return True
+
 
 def _build_trigger_button(icon_label: Gtk.Widget, *extra_widgets: Gtk.Widget) -> Button:
     wrapper = Box(
@@ -93,6 +99,7 @@ def _read_uevent(bat_path: str) -> dict[str, str]:
     except OSError:
         return {}
 
+
 def _find_battery_path() -> str | None:
     if not os.path.isdir(_POWER_SUPPLY_DIR):
         return None
@@ -102,12 +109,14 @@ def _find_battery_path() -> str | None:
             return node
     return None
 
+
 def _calc_eta_seconds(target_pct: float, charging: bool | None, now: int, full: int, rate: int) -> float:
     if rate <= 0 or full <= 0 or charging is None:
         return 0.0
     target = full * (target_pct / 100.0)
     diff = (target - now) if charging else (now - target)
     return max(0.0, diff / rate * 3600.0) if diff > 0 else 0.0
+
 
 def _format_eta(seconds: float) -> str:
     if seconds <= 0:
@@ -135,6 +144,7 @@ def seconds_to_threshold(threshold_pct: float) -> float:
         return 0.0
     return _calc_eta_seconds(threshold_pct, _bat_chg, _bat_now, _bat_full, _bat_rate)
 
+
 def _set_power_mode(mode: str) -> None:
     global _power_mode
     if mode not in _MODE_PULSE_SPEC or mode == _power_mode:
@@ -142,6 +152,7 @@ def _set_power_mode(mode: str) -> None:
     _power_mode = mode
     for widget in list(_bat_subs):
         widget._upd()
+
 
 def _bat_refresh() -> None:
     global _bat_pct, _bat_chg, _bat_time, _bat_now, _bat_full, _bat_rate
@@ -164,10 +175,12 @@ def _bat_tick() -> bool:
     _bat_refresh()
     return True
 
+
 def _bat_on_uevent_changed(*_args) -> None:
     global _bat_idle_id
     if _bat_idle_id is None:
         _bat_idle_id = GLib.idle_add(_bat_flush_pending)
+
 
 def _bat_flush_pending() -> bool:
     global _bat_idle_id
@@ -175,6 +188,7 @@ def _bat_flush_pending() -> bool:
     if _bat_subs:
         _bat_refresh()
     return False
+
 
 def _bat_sub(widget) -> None:
     global _bat_monitor, _bat_timer
@@ -186,12 +200,13 @@ def _bat_sub(widget) -> None:
             uevent_file = Gio.File.new_for_path(os.path.join(_bat_path, "uevent"))
             _bat_monitor = uevent_file.monitor_file(Gio.FileMonitorFlags.NONE, None)
             _bat_monitor.connect("changed", _bat_on_uevent_changed)
-            _bat_timer = GLib.timeout_add_seconds(
-                _FALLBACK_POLL_SECONDS, _bat_tick, priority=GLib.PRIORITY_LOW
-            )
+        _bat_timer = GLib.timeout_add_seconds(
+            _FALLBACK_POLL_SECONDS, _bat_tick, priority=GLib.PRIORITY_LOW
+        )
         _bat_refresh()
     else:
         widget._upd()
+
 
 def _bat_unsub(widget) -> None:
     global _bat_monitor, _bat_timer, _bat_idle_id
@@ -212,8 +227,10 @@ def _bat_unsub(widget) -> None:
 def get_snapshot() -> tuple[float, bool | None, float]:
     return _bat_pct, _bat_chg, _bat_time
 
+
 def has_battery() -> bool:
     return _bat_path is not None
+
 
 def _bat_icon(pct: float, charging: bool) -> str:
     if charging:
@@ -230,8 +247,10 @@ def _bat_icon(pct: float, charging: bool) -> str:
         return icons.battery_2
     return icons.battery_1
 
+
 def _quantize_threshold(value: int) -> int:
     return round(max(_THRESH_MIN, min(_THRESH_MAX, value)) / _THRESH_STEP) * _THRESH_STEP
+
 
 def _load_threshold() -> int:
     try:
@@ -239,6 +258,7 @@ def _load_threshold() -> int:
             return _quantize_threshold(int(handle.read().strip()))
     except (OSError, ValueError):
         return _THRESH_DEFAULT
+
 
 def _save_threshold(value: int) -> None:
     try:
@@ -254,6 +274,7 @@ _threshold_pct = _load_threshold()
 
 def get_threshold() -> int:
     return _threshold_pct
+
 
 def set_threshold(value: int) -> None:
     global _threshold_pct
@@ -330,7 +351,7 @@ class _BatPercent(Box):
                 slot.set_char(ch, kind)
             else:
                 slot.set_char(ch, Gtk.StackTransitionType.NONE)
-                slot.show()
+            slot.show()
 
 
 class BatteryTrigger:
@@ -751,65 +772,75 @@ class BatteryCircle(Box):
         return False
 
 
-class BatteryThresholdSlider(EventBox):
+class BatteryThresholdSlider(Gtk.DrawingArea):
+    """Слайдер порога в стиле OsdBar: капсула-заливка + 10 точек + бегунок."""
+
     SEGMENTS = 10
-    STICK_WIDTH = 10
-    STICK_HEIGHT = 20
-    STICK_GAP = 6
+    HEIGHT = 20
+    INSET = 2
+    DOT_R = 2.4
+    THUMB_R = 3.6
 
     def __init__(self, initial_pct: int, on_drag, on_commit):
+        super().__init__(halign=Gtk.Align.FILL, valign=Gtk.Align.CENTER, hexpand=True)
+        self.set_name("battery-threshold-slider")
+        self.set_size_request(_SLIDER_COL_WIDTH_PX, self.HEIGHT)
+        self._ctx = self.get_style_context()
         self._on_drag = on_drag
         self._on_commit = on_commit
         self._dragging = False
         self._anim = None
-        self._ticks = []
-        for _ in range(self.SEGMENTS):
-            tick = Box(style_classes=["battery-threshold-tick"], h_expand=True)
-            tick.set_size_request(self.STICK_WIDTH, self.STICK_HEIGHT)
-            self._ticks.append(tick)
-        row = Box(
-            name="battery-threshold-row", orientation="h",
-            spacing=self.STICK_GAP, h_align="fill", h_expand=True,
-            v_align="center", children=self._ticks,
-        )
-        super().__init__(
-            name="battery-threshold-slider", h_align="fill", h_expand=True,
-            v_align="center", child=row,
-        )
+        self._colors = None
+        self._scroll_acc = 0.0
 
         start = max(0, min(self.SEGMENTS - 1, round(initial_pct / _THRESH_STEP) - 1))
         self._target = start
-        self._index = start
         self._pos = float(start)
+
         self.add_events(
             Gdk.EventMask.BUTTON_PRESS_MASK
             | Gdk.EventMask.BUTTON_RELEASE_MASK
             | Gdk.EventMask.POINTER_MOTION_MASK
+            | Gdk.EventMask.SCROLL_MASK
+            | Gdk.EventMask.SMOOTH_SCROLL_MASK
         )
+        self.connect("draw", self._on_draw)
+        self.connect("style-updated", self._on_style_updated)
         self.connect("button-press-event", self._on_press)
         self.connect("motion-notify-event", self._on_motion)
         self.connect("button-release-event", self._on_release)
+        self.connect("scroll-event", self._on_scroll)
         self.connect("destroy", lambda *_: self._stop_anim())
-        self._apply_classes()
 
+    # ---------- public API ----------
     def get_percentage(self) -> int:
         return (self._target + 1) * _THRESH_STEP
 
     def cancel_drag(self) -> None:
         self._dragging = False
+        self._scroll_acc = 0.0
         self._stop_anim()
-        self._set_pos(float(self._target))
+        self._pos = float(self._target)
+        self.queue_draw()
 
-    def _animate(self, a: float, b: float, ms: int) -> None:
+    # ---------- animation ----------
+    def _animate_to(self, idx: int, ms: int) -> None:
         self._stop_anim()
+        if not self.get_mapped():
+            self._pos = float(idx)
+            self.queue_draw()
+            return
+        a, b = self._pos, float(idx)
         t0 = None
 
         def tick(_widget, clock):
             nonlocal t0
             now = clock.get_frame_time()
-            t0 = t0 or now
+            if t0 is None:
+                t0 = now
             t = min((now - t0) / (ms * 1000), 1.0)
-            self._set_pos(a + (b - a) * _ease_out_cubic(t))
+            self._pos = a + (b - a) * _ease_out_cubic(t)
+            self.queue_draw()
             if t < 1.0:
                 return True
             self._anim = None
@@ -822,64 +853,128 @@ class BatteryThresholdSlider(EventBox):
             self.remove_tick_callback(self._anim)
             self._anim = None
 
-    def _set_pos(self, value: float) -> None:
-        self._pos = value
-        idx = max(0, min(self.SEGMENTS - 1, round(value)))
-        if idx != self._index:
-            self._index = idx
-            self._apply_classes()
-
-    def _tick_class(self, i: int) -> str:
-        if i < self._index:
-            return _TICK_BELOW_CLASS
-        return _TICK_AT_CLASS if i == self._index else _TICK_ABOVE_CLASS
+    # ---------- geometry / input ----------
+    def _geometry(self, w: float, h: float) -> tuple[float, float]:
+        pad = h / 2.0
+        pitch = max(1.0, (w - 2 * pad) / (self.SEGMENTS - 1))
+        return pad, pitch
 
     def _x_to_index(self, x: float) -> int:
-        width = self.get_allocated_width()
-        if width <= 0:
-            return self._target
-        return max(0, min(self.SEGMENTS - 1, int(x // (width / self.SEGMENTS))))
+        w = self.get_allocated_width()
+        x0, pitch = self._geometry(w, self.get_allocated_height())
+        return max(0, min(self.SEGMENTS - 1, round((x - x0) / pitch)))
 
-    def _apply_classes(self) -> None:
-        for i, tick in enumerate(self._ticks):
-            ctx = tick.get_style_context()
-            for cls in _TICK_STATE_CLASSES:
-                ctx.remove_class(cls)
-            ctx.add_class(self._tick_class(i))
-
-    def _set_target(self, idx: int) -> bool:
+    def _set_target(self, idx: int, ms: int) -> bool:
         if idx == self._target:
             return False
         self._target = idx
+        self._animate_to(idx, ms)
         self._on_drag(self.get_percentage())
         return True
 
-    def _on_press(self, _widget, event) -> bool:
+    def _on_press(self, _w, event) -> bool:
         if event.button != 1:
             return False
         self._dragging = True
-        idx = self._x_to_index(event.x)
-        if self._set_target(idx):
-            self._animate(self._pos, float(idx), _THRESH_ANIM_MS)
+        self._set_target(self._x_to_index(event.x), _THRESH_ANIM_MS)
         return True
 
-    def _on_motion(self, _widget, event) -> bool:
+    def _on_motion(self, _w, event) -> bool:
         if not self._dragging:
             return False
-        idx = self._x_to_index(event.x)
-        if idx == self._target:
-            return True
-        self._stop_anim()
-        self._set_target(idx)
-        self._set_pos(float(idx))
+        self._set_target(self._x_to_index(event.x), _THRESH_DRAG_ANIM_MS)
         return True
 
-    def _on_release(self, _widget, _event) -> bool:
+    def _on_release(self, _w, _event) -> bool:
         if not self._dragging:
             return False
         self._dragging = False
         self._on_commit(self.get_percentage())
         return True
+
+    def _on_scroll(self, _w, event) -> bool:
+        direction = event.direction
+        if direction == Gdk.ScrollDirection.UP:
+            self._scroll_acc += 1.0
+        elif direction == Gdk.ScrollDirection.DOWN:
+            self._scroll_acc -= 1.0
+        elif direction == Gdk.ScrollDirection.SMOOTH:
+            self._scroll_acc -= event.delta_y
+        else:
+            return False
+
+        if abs(self._scroll_acc) < 1.0:
+            return True
+        step = 1 if self._scroll_acc > 0 else -1
+        self._scroll_acc = 0.0
+
+        idx = max(0, min(self.SEGMENTS - 1, self._target + step))
+        if self._set_target(idx, _THRESH_ANIM_MS):
+            self._on_commit(self.get_percentage())
+        return True
+
+    # ---------- drawing ----------
+    def _on_style_updated(self, _w) -> None:
+        self._colors = None
+
+    def _load_colors(self) -> None:
+        state = self._ctx.get_state()
+
+        def rgba(flags):
+            c = self._ctx.get_color(state | flags)
+            return (c.red, c.green, c.blue, c.alpha)
+
+        self._colors = (
+            rgba(Gtk.StateFlags.NORMAL),    # заливка
+            rgba(Gtk.StateFlags.ACTIVE),    # точки правее порога
+            rgba(Gtk.StateFlags.CHECKED),   # точки внутри заливки
+            rgba(Gtk.StateFlags.SELECTED),  # бегунок
+        )
+
+    @staticmethod
+    def _capsule(cr, x: float, y: float, w: float, h: float) -> None:
+        r = min(h / 2, w / 2)
+        cr.new_sub_path()
+        cr.arc(x + w - r, y + r, r, -math.pi / 2, 0)
+        cr.arc(x + w - r, y + h - r, r, 0, math.pi / 2)
+        cr.arc(x + r, y + h - r, r, math.pi / 2, math.pi)
+        cr.arc(x + r, y + r, r, math.pi, 1.5 * math.pi)
+        cr.close_path()
+
+    def _on_draw(self, _w, cr) -> bool:
+        if self._colors is None:
+            self._load_colors()
+        fill, off, under, thumb = self._colors
+
+        w, h = self.get_allocated_width(), self.get_allocated_height()
+        Gtk.render_background(self._ctx, cr, 0, 0, w, h)
+
+        inset = self.INSET
+        rad = h / 2.0 - inset
+        cy = h / 2.0
+        x0, pitch = self._geometry(w, h)
+        px = x0 + self._pos * pitch
+
+        # заливка до бегунка
+        self._capsule(cr, inset, inset, px + rad - inset, h - 2 * inset)
+        cr.set_source_rgba(*fill)
+        cr.fill()
+
+        # точки
+        edge = px + rad - self.DOT_R
+        for i in range(self.SEGMENTS):
+            x = x0 + i * pitch
+            cr.set_source_rgba(*(under if x < edge else off))
+            cr.new_sub_path()
+            cr.arc(x, cy, self.DOT_R, 0, _TWO_PI)
+            cr.fill()
+
+        # бегунок
+        cr.set_source_rgba(*thumb)
+        cr.new_sub_path()
+        cr.arc(px, cy, self.THUMB_R, 0, _TWO_PI)
+        cr.fill()
+        return False
 
 
 class BatteryTab(Box):

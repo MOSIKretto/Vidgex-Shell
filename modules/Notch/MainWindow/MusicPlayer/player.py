@@ -10,7 +10,8 @@ import cairo
 
 import gi
 gi.require_version('Gst', '1.0')
-from gi.repository import Gst, Gdk, Gio, GLib, Gtk, Pango, PangoCairo
+gi.require_version('PangoCairo', '1.0')
+from gi.repository import Gst, Gdk, Gio, GLib, Gtk, PangoCairo
 Gst.init(None)
 
 from fabric.core.service import Service, Signal, Property
@@ -31,6 +32,14 @@ _COVER_SIZE = 174
 _PROG_SIZE = 200
 _BTN_SIZE = 28
 _PLAY_SIZE = 36
+
+# Иконка-заглушка вместо обложки (рисуется вручную и вращается как обложка)
+_HASH_PT = 100
+# Если глиф не рисуется — впиши сюда font-family иконочного шрифта
+# (тот же, что в CSS для #player-btn-label), например "JetBrainsMono Nerd Font"
+_HASH_FONT = ""
+_HASH_FAMILY_ATTR = f' font_family="{_HASH_FONT}"' if _HASH_FONT else ""
+_HASH_MARKUP = f'<span{_HASH_FAMILY_ATTR} size="{_HASH_PT * 1024}">{icons.hash}</span>'
 
 _BLUR_PASSES = 2
 _BLUR_AURA_TINT = (0.05, 0.05, 0.08, 0.62)
@@ -108,22 +117,6 @@ _CORR_POW = 2.5
 _REPLAY_PV_THRESH = 0.85
 _REPLAY_TGT_THRESH = 0.05
 _REPLAY_DIFF_THRESH = 0.5
-
-_V_ART_LINES = [
-    "@№@        @@/    \\@@##    /@@@@@@@@\\         /@@@@@@*@@@@/   /@@@№№@@@@@/    @@@      /@|",
-    " @@\\      @№|      @@@     @@@@###@@@\\      /@!58@@@@@@@/     @@@@#=@@@/      |@@\\     @@|",
-    " @@#      #@/      @@@     @@@     \\@@\\    /@<@          /    @!?               \\@\\  *@/",
-    "  @#@    @#|       |@|     @&@      @@@    @&@          /@    @@@@#@@@@@/        |&#@@/",
-    "  @№\\    |@/       |#@     @@?      #@@    *!?         /@@    @@##@@@/           |#@@/",
-    "   @\\@  /#|        |#@     @@@    /#@@/    @>@@       /@*@    @&&               /@№  @@\\",
-    "    @@##@/         #@@     @@@@@@/@@@/      @@@@&@?@@@@@/     @@@&?\"@@@/      /@#     @!@\\",
-    "     @@@/         #@@@\\    \\@@@>-@@@/         \\@,,@@@@@/      \\@@@@@@@@@@/    /@@      @@|",
-]
-_V_MAX_W = max(len(l) for l in _V_ART_LINES)
-_V_ART = '\n'.join(l.ljust(_V_MAX_W) for l in _V_ART_LINES)
-
-_V_SCROLL_SPEED = 1.0
-_V_GAP = 12
 
 os.makedirs(_CACHE_DIR, exist_ok=True)
 
@@ -371,21 +364,19 @@ class LocalPlayer(Service):
 class PlayerBox(Box):
     __slots__ = (
         'mpris_player', 'local_player', 'media_player', '_sig_id', '_exit_sig_id', '_is_local',
-        'cover', 'cover_placeholder', '_cover_box',
+        'cover', 'cover_placeholder', 'cover_icon', '_cover_box',
         'title', 'album', 'artist', 'progressbar', 'time',
         'prev', 'backward', 'play_pause', 'forward', 'next',
         'shuffle_btn', 'repeat_btn', 'mode_box',
         'btn_box', 'info_box', 'player_box', 'overlay_container',
         '_angle', '_anim_id', '_spinning', '_flick_v',
-        '_last_art', '_last_track_id', '_extract_tried', '_is_wall', '_dcancel',
+        '_last_art', '_last_track_id', '_extract_tried', '_has_img', '_dcancel',
         '_upd', '_scroll_acc', '_local_order',
-        '_v_offset', '_v_scroll_id',
         '_pv', '_last_pv', '_ptimer', '_stimer',
         '_kpos', '_ktime', '_klen', '_kplay',
         '_tkey', '_last_time_txt',
         '_a_active', '_a_t0', '_a_from', '_a_to',
         '_a_dur', '_a_pow', '_a_chain', '_a_done',
-        '_v_layout', '_v_font', '_v_block', '_v_lh', '_v_cached_h',
         'visualizer', 'bg_overlay',
         '_blur_pyr', '_blur_size', '_blur_valid', '_mask_surf', '_mask_ctx', '_mask_key'
     )
@@ -402,15 +393,10 @@ class PlayerBox(Box):
         self._upd = False
         self._last_art = self._last_track_id = None
         self._extract_tried = False
-        self._is_wall = True
+        self._has_img = False
         self._angle = self._flick_v = self._scroll_acc = 0.0
         self._spinning = False
         self._local_order = "normal"
-
-        self._v_offset = 0.0
-        self._v_scroll_id = self._v_layout = self._v_font = None
-        self._v_block = self._v_lh = 0
-        self._v_cached_h = -1
 
         self._pv = self._last_pv = 0.0
         self._ptimer = self._stimer = None
@@ -433,6 +419,12 @@ class PlayerBox(Box):
         self._mask_key = None
 
         self.cover = CircleImage(name="player-cover", size=_COVER_SIZE, h_align="center", v_align="center")
+
+        # Label невидим (opacity 0) — служит только источником шрифта/цвета из CSS.
+        # Саму иконку рисует _draw_icon внутри повёрнутого контекста.
+        self.cover_icon = Label(name="player-cover-icon", markup=_HASH_MARKUP,
+                                h_align="center", v_align="center")
+        self.cover_icon.set_opacity(0.0)
 
         cb = self._cover_box = Gtk.EventBox()
         cb.set_visible_window(False)
@@ -467,7 +459,8 @@ class PlayerBox(Box):
         self.overlay_container = Box(
             name="player-overlay", orientation="v", h_expand=True, v_expand=True,
             h_align="center", v_align="center",
-            children=(Overlay(child=self.cover_placeholder, overlays=(self.progressbar, self._cover_box)),),
+            children=(Overlay(child=self.cover_placeholder,
+                              overlays=(self.progressbar, self.cover_icon, self._cover_box)),),
         )
         self.overlay_container.set_size_request(_PROG_SIZE, _PROG_SIZE)
 
@@ -481,6 +474,9 @@ class PlayerBox(Box):
             b = self._btn(icon, sc)
             b.set_size_request(size, size)
             setattr(self, name, b)
+
+        # NEW: пока видна иконка hash — Play/Pause заблокирована
+        self._sync_play_lock()
 
         self.shuffle_btn = self._btn(icons.shuffle, ("mode",))
         self.shuffle_btn.set_tooltip_text("Order")
@@ -669,7 +665,17 @@ class PlayerBox(Box):
         return False
 
     def _on_play_pause_clicked(self):
+        # CHANGED: при видимой иконке hash Play/Pause не работает
+        if not self._has_img: return
         if self.mpris_player: self.mpris_player.play_pause()
+
+    # NEW: блокировка Play/Pause, пока вместо обложки иконка
+    def _sync_play_lock(self):
+        locked = not self._has_img
+        self.play_pause.set_sensitive(not locked)
+        mp = self.mpris_player
+        no_caps = bool(mp) and not getattr(mp, "can_play", True) and not getattr(mp, "can_pause", True)
+        _set_style(self.play_pause, "disabled", locked or no_caps)
 
     @staticmethod
     def _btn(icon, sc=()):
@@ -684,88 +690,44 @@ class PlayerBox(Box):
     def _is_reversed(self): return self._get_order() == "reverse"
 
     def _check_spin_state(self):
+        # CHANGED: сама крутится только обложка. Иконка-игрушка сама не вращается.
         mp = self.mpris_player
-        self._spinning = bool(mp and str(getattr(mp, "playback_status", "")).strip().lower() == "playing")
+        self._spinning = bool(
+            mp and self._has_img
+            and str(getattr(mp, "playback_status", "")).strip().lower() == "playing"
+        )
         if self._spinning: self._ensure_anim()
 
-    # ─── cover drawing / spin / wall texture ───────────────────────────────
+    # ─── cover drawing / spin ───────────────────────────────────────────────
+    def _draw_icon(self, cr, ww, wh):
+        # рисуем глиф по layout невидимого Label (шрифт и цвет берутся из CSS)
+        lbl = self.cover_icon
+        layout = lbl.get_layout()
+        if layout is None: return
+        ink, _log = layout.get_pixel_extents()
+        c = lbl.get_style_context().get_color(Gtk.StateFlags.NORMAL)
+        cr.set_source_rgba(c.red, c.green, c.blue, c.alpha)
+        # центрируем по реальным границам глифа — чтобы вращался вокруг своего центра
+        cr.move_to((ww - ink.width) * 0.5 - ink.x, (wh - ink.height) * 0.5 - ink.y)
+        PangoCairo.show_layout(cr, layout)
+
     def _on_cover_draw(self, w, cr):
         alloc = w.get_allocation()
         ww, wh = alloc.width, alloc.height
         angle = self._angle
 
+        cr.save()
         if angle:
             cx, cy = ww * 0.5, wh * 0.5
-            cr.save(); cr.translate(cx, cy); cr.rotate(angle); cr.translate(-cx, -cy)
+            cr.translate(cx, cy); cr.rotate(angle); cr.translate(-cx, -cy)
 
-        if self._is_wall:
-            self._draw_v(cr, ww, wh)
-        else:
+        if self._has_img:
             child = w.get_child()
             if child and child.get_visible(): w.propagate_draw(child, cr)
+        else:
+            self._draw_icon(cr, ww, wh)
 
-        if angle: cr.restore()
-        return True
-
-    def _draw_v(self, cr, w, h):
-        rgba = self.artist.get_style_context().get_color(Gtk.StateFlags.NORMAL)
-        r, g, b, a = (0.55, 0.55, 0.55, 1.0) if rgba.alpha < 0.01 else (rgba.red, rgba.green, rgba.blue, rgba.alpha)
-
-        layout, font = self._v_layout, self._v_font
-        if layout is None:
-            layout = PangoCairo.create_layout(cr)
-            font = Pango.FontDescription.from_string("monospace bold")
-            self._v_layout, self._v_font = layout, font
-            self._v_cached_h = -1
-
-        h_i = int(h)
-        if h_i != self._v_cached_h:
-            self._v_cached_h = h_i
-            max_h = h * 0.84
-            best = 4
-            layout.set_text(_V_ART, -1)
-            for pt in range(4, 40):
-                font.set_size(pt * Pango.SCALE)
-                layout.set_font_description(font)
-                if layout.get_pixel_size()[1] <= max_h: best = pt
-                else: break
-
-            font.set_size(best * Pango.SCALE)
-            layout.set_font_description(font)
-            layout.set_text(_V_ART, -1)
-            lw, self._v_lh = layout.get_pixel_size()
-
-            gap_layout = PangoCairo.create_layout(cr)
-            gap_layout.set_font_description(font)
-            gap_layout.set_text(" " * _V_GAP, -1)
-            gw, _ = gap_layout.get_pixel_size()
-            self._v_block = lw + gw
-
-        block, lh = self._v_block, self._v_lh
-        off = self._v_offset % block if block > 0 else 0.0
-        y0 = (h - lh) * 0.5
-
-        cr.save()
-        cr.arc(w * 0.5, h * 0.5, min(w, h) * 0.5, 0, _TAU)
-        cr.clip()
-        cr.set_source_rgba(r, g, b, a)
-        x = -off
-        while x < w:
-            cr.move_to(x, y0)
-            PangoCairo.show_layout(cr, layout)
-            x += block
         cr.restore()
-
-    def _v_start_scroll(self):
-        if not self._v_scroll_id:
-            self._v_scroll_id = GLib.timeout_add(_ANIM_MS, self._v_scroll_tick)
-
-    def _v_stop_scroll(self):
-        if self._v_scroll_id: GLib.source_remove(self._v_scroll_id); self._v_scroll_id = None
-
-    def _v_scroll_tick(self):
-        self._v_offset += _V_SCROLL_SPEED
-        self._cover_box.queue_draw()
         return True
 
     def _ensure_anim(self):
@@ -788,20 +750,34 @@ class PlayerBox(Box):
         if not alive: self._anim_id = None
         return alive
 
+    # CHANGED: скролл разбит на «шаг колеса» (_on_wheel), дальше решает режим
     def _on_scroll(self, _w, ev):
         d = ev.direction
-        if d == Gdk.ScrollDirection.UP: self._seek(1); return True
-        if d == Gdk.ScrollDirection.DOWN: self._seek(-1); return True
+        if d == Gdk.ScrollDirection.UP: self._on_wheel(1); return True
+        if d == Gdk.ScrollDirection.DOWN: self._on_wheel(-1); return True
         ok, _dx, dy = ev.get_scroll_deltas()
         if ok and dy:
             acc = self._scroll_acc + dy
-            if acc <= -_SCROLL_THRESHOLD: self._seek(1); acc = 0.0
-            elif acc >= _SCROLL_THRESHOLD: self._seek(-1); acc = 0.0
+            if acc <= -_SCROLL_THRESHOLD: self._on_wheel(1); acc = 0.0
+            elif acc >= _SCROLL_THRESHOLD: self._on_wheel(-1); acc = 0.0
             self._scroll_acc = acc
         return True
 
+    # NEW: обложка — перемотка (+ flick внутри _seek); иконка — только вращение
+    def _on_wheel(self, direction):
+        if self._has_img:
+            self._seek(direction)
+        else:
+            self._toy_flick(direction)
+
+    # NEW: иконка-игрушка: толчок с инерцией, ничего не включает и не перематывает
+    def _toy_flick(self, direction):
+        self._flick_v = _FLICK_INITIAL * float(direction)
+        self._ensure_anim()
+
     def _on_cover_click(self, _w, ev):
-        if ev.button == 1: self._on_play_pause_clicked()
+        # CHANGED: клик по иконке ничего не делает
+        if ev.button == 1 and self._has_img: self._on_play_pause_clicked()
         return True
 
     # ─── cover art pipeline ─────────────────────────────────────────────────
@@ -863,19 +839,18 @@ class PlayerBox(Box):
         return None
 
     def _placeholder(self):
-        self._spinning = False
-        self._flick_v = self._angle = self._v_offset = 0.0
-        if self._anim_id is not None: GLib.source_remove(self._anim_id); self._anim_id = None
-        self._is_wall = True
-        self._v_start_scroll()
+        # CHANGED: режим иконки — блокируем Play/Pause, автоспин выключаем
+        self._has_img = False
         self._cover_box.queue_draw()
+        self._sync_play_lock()
+        self._check_spin_state()
 
     def _set_img(self, p):
         if not _fex(p): return self._placeholder()
         self.cover.set_image_from_file(p)
-        self._is_wall = False
-        self._v_stop_scroll()
+        self._has_img = True
         self._cover_box.queue_draw()
+        self._sync_play_lock()     # CHANGED: обложка появилась — разблокируем
         self._check_spin_state()
 
     def _dl_art(self, url):
@@ -926,7 +901,10 @@ class PlayerBox(Box):
         self._spinning = False
         self._flick_v = self._angle = 0.0
         if self._anim_id is not None: GLib.source_remove(self._anim_id); self._anim_id = None
+        # CHANGED: в пустом состоянии показываем иконку и блокируем Play/Pause
+        self._has_img = False
         self._cover_box.queue_draw()
+        self._sync_play_lock()
         self.play_pause.get_child().set_markup(icons.stop)
         self.play_pause.add_style_class("stop")
         for b in (self.backward, self.forward, self.prev, self.next, self.shuffle_btn, self.repeat_btn):
@@ -1127,8 +1105,10 @@ class PlayerBox(Box):
             scale = _SK_SCALE_LG if dist >= 0.15 else _SK_SCALE_MD if dist >= 0.05 else 1.0
             self._run_chain([(over, _SK_DUR_1 * scale, _SK_POW_1), (target, _SK_DUR_2 * scale, _SK_POW_2)])
 
-        self._flick_v = _FLICK_INITIAL * float(direction)
-        self._ensure_anim()
+        # CHANGED: flick от перемотки — только у обложки; иконка вращается лишь от руки
+        if self._has_img:
+            self._flick_v = _FLICK_INITIAL * float(direction)
+            self._ensure_anim()
 
     def _toggle_order(self, *_):
         mp = self.mpris_player
@@ -1225,8 +1205,8 @@ class PlayerBox(Box):
         for w, dis in ((self.backward, seek_dis), (self.forward, seek_dis),
                        (self.prev, not cp), (self.next, not cn)):
             _set_style(w, "disabled", dis)
-        _set_style(self.play_pause, "disabled",
-                   not getattr(mp, "can_play", True) and not getattr(mp, "can_pause", True))
+        # CHANGED: состояние Play/Pause учитывает и иконку hash
+        self._sync_play_lock()
 
     def _on_changed(self, *_):
         if not self._upd:
@@ -1244,7 +1224,6 @@ class PlayerBox(Box):
         if self._anim_id is not None:
             GLib.source_remove(self._anim_id)
             self._anim_id = None
-        self._v_stop_scroll()
         self._prog_stop()
         self._cancel_anim()
         self._blur_pyr = None

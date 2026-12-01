@@ -1,0 +1,56 @@
+/* ══════════════════════════════════════════════════════════════════════════════
+   WHEEL LIST (list.py) — стили виджета WheelList
+
+   Имена по умолчанию (меняются параметрами конструктора):
+     label_name = "device-dropdown-label"  — текст на кнопке
+     layer_name = "device-wheel"           — слой, на котором рисуется список
+
+   Кнопка (button_name = "mixer-ctrl-btn") общая с кнопкой Mute и описана
+   в основном CSS. Если у списка своя кнопка, опиши её отдельно.
+
+   Для второго списка с другим видом: скопируй блоки ниже, замени
+   #device-dropdown-label и #device-wheel на свои имена и передай эти имена
+   в WheelList(label_name=..., layer_name=...).
+══════════════════════════════════════════════════════════════════════════════ */
+
+
+/* ───────────── текст на кнопке ───────────── */
+
+#device-dropdown-label {
+color: var(--outline);
+font-size: 12px;
+font-weight: 700;
+min-width: 0;
+}
+
+
+/* ───────────── раскрытый список (рисуется на одном DrawingArea) ─────────────
+   Шрифт у всех строк общий и задаётся здесь. Выбранный элемент
+   отличается только цветом текста, без подложки. */
+
+#device-wheel {
+background: transparent;
+font-size: 12px;
+font-weight: 700;
+}
+
+
+/* подложка списка — растёт из кнопки вверх и вниз.
+   border-radius должен совпадать с _WHEEL_RADIUS в list.py */
+#device-wheel.wheel-panel {
+background-color: var(--surface);
+border: 2px solid var(--primary);
+border-radius: 10px;
+}
+
+
+/* обычная строка */
+#device-wheel.wheel-item {
+color: var(--outline);
+}
+
+
+/* строка, стоящая на месте кнопки */
+#device-wheel.wheel-item.current {
+color: var(--primary);
+}

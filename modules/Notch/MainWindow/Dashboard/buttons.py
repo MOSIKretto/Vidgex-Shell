@@ -1,4 +1,3 @@
-from bisect import bisect_right
 import os
 from signal import SIGKILL
 
@@ -13,19 +12,13 @@ from fabric.widgets.button import Button
 from fabric.widgets.label import Label
 
 import services.icons as icons
-from services.network import NetworkClient, Subscriptions
+from services.network import NetworkClient, Subscriptions, WifiIconState, short_ssid
+from services.timer import TimerSplitButton, _cancel, _dis, _content
 
 from modules.Notch.MainWindow.Dashboard.Buttons.caffeine import Caffeine
 from modules.Notch.MainWindow.Dashboard.Buttons.workTime import WorkTime
-from modules.Notch.MainWindow.Dashboard.Buttons.timer import TimerSplitButton, _cancel, _dis, _content
 from modules.Notch.MainWindow.Dashboard.Buttons.network import NetworkConnections
 from modules.Notch.MainWindow.Dashboard.Buttons.bluetooth import BluetoothConnections
-
-
-_TH = (25, 50, 75)
-_WI = (icons.wifi_0, icons.wifi_1, icons.wifi_2, icons.wifi_3)
-_AN = (icons.wifi_0, icons.wifi_1, icons.wifi_2, icons.wifi_3, icons.wifi_2, icons.wifi_1)
-_DISCONNECTED = "Disconnected"
 
 
 def _pids(name: str) -> list[int]:
@@ -122,7 +115,8 @@ class _StatusButton(Box):
         return False
 
     def _show_subtitle(self, text: str) -> None:
-        self._subtitle.set_label(text[:6].rstrip() + "..." if len(text) > 6 else text)
+        # Правило сокращения — единое, из services.network (short_ssid).
+        self._subtitle.set_label(short_ssid(text))
         self._revealer.set_reveal_child(True)
 
     def _hide_subtitle(self) -> None:
@@ -140,13 +134,13 @@ class _StatusButton(Box):
 class NetworkButton(_StatusButton):
     def __init__(self, widgets=None):
         super().__init__(widgets, widgets.network_client, "network", "Wi-Fi", icons.wifi_off)
-        self._aid = None
-        self._ast = 0
-        self._last_ico = icons.wifi_off
-        self._wifi = None
-        self._subs.connect(self._cl, "device-ready", self._on_ready)
-        self._subs.connect(self._cl, "notify::primary-device", self._sched)
-        self._on_ready()
+        self._state = WifiIconState(
+            self._cl,
+            on_icon=self._icon.set_markup,
+            on_subtitle=self._on_subtitle,
+            on_status=self._on_status,
+        )
+        self._state.start()
 
     def _toggle(self) -> None:
         wifi = self._cl.wifi_device
@@ -156,72 +150,23 @@ class NetworkButton(_StatusButton):
     def _open_menu(self) -> None:
         self._w.show_network_applet()
 
-    def _on_ready(self, *_) -> None:
-        self._wifi = self._subs.rebind(self._wifi, self._cl.wifi_device, "changed", self._sched)
-        self._sched()
+    def _on_status(self, status) -> None:
+        _dis(self._sw, status.disabled)
 
-    def _set_icon(self, markup: str) -> None:
-        if self._last_ico != markup:
-            self._icon.set_markup(markup)
-            self._last_ico = markup
-
-    def _start_anim(self) -> None:
-        if self._aid is None:
-            self._ast = 0
-            self._aid = GLib.timeout_add(500, self._anim)
-
-    def _stop_anim(self) -> None:
-        self._aid = _cancel(self._aid)
-
-    def _anim(self) -> bool:
-        if self._destroyed:
-            self._aid = None
-            return False
-        self._set_icon(_AN[self._ast])
-        self._ast = (self._ast + 1) % len(_AN)
-        return True
-
-    def _show_static(self, icon: str) -> None:
-        self._stop_anim()
-        self._set_icon(icon)
-        self._hide_subtitle()
+    def _on_subtitle(self, ssid) -> None:
+        if ssid:
+            self._show_subtitle(ssid)
+        else:
+            self._hide_subtitle()
 
     def update_state(self) -> None:
-        if self._destroyed:
-            return
-
-        wifi, eth = self._cl.wifi_device, self._cl.ethernet_device
-        disabled = wifi is not None and not wifi.enabled
-        _dis(self._sw, disabled)
-
-        if disabled:
-            static = icons.wifi_off
-        elif self._cl.primary_device == "ethernet":
-            static = icons.world if eth.internet == "activated" else icons.world_off
-        elif wifi is None:
-            static = icons.wifi_off
-        else:
-            static = None
-        if static is not None:
-            self._show_static(static)
-            return
-
-        internet = wifi.internet
-        if wifi.ssid in ("", _DISCONNECTED) or internet not in ("activating", "activated"):
-            self._hide_subtitle()
-            self._start_anim()
-            return
-
-        self._show_subtitle(wifi.ssid)
-        if internet == "activated":
-            self._stop_anim()
-            self._set_icon(_WI[bisect_right(_TH, wifi.strength)])
-        else:
-            self._start_anim()
+        if not self._destroyed:
+            self._state.update_state()
 
     def cleanup(self) -> None:
-        self._stop_anim()
-        self._wifi = None
+        if self._destroyed:
+            return
+        self._state.stop()
         super().cleanup()
 
 

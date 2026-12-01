@@ -4,6 +4,7 @@ import subprocess
 import threading
 import time
 import weakref
+
 import psutil
 
 from fabric.widgets.box import Box
@@ -12,7 +13,7 @@ from fabric.widgets.scale import Scale
 
 from gi.repository import GLib
 
-import services.icons as icons
+from services import icons
 
 
 _prov: "MetricsProvider | None" = None
@@ -37,8 +38,10 @@ def _unsub(widget) -> None:
 
 _WARMUP_SECONDS = 0.15
 
+
 _TEMP_MIN = 40.0
 _TEMP_MAX = 90.0
+
 
 _RAGE_W_CPU = 0.30
 _RAGE_W_MEM = 0.20
@@ -46,8 +49,10 @@ _RAGE_W_GPU = 0.20
 _RAGE_W_TEMP = 0.15
 _RAGE_W_DISK = 0.15
 
+
 _RAGE_ALPHA_UP = 0.5
 _RAGE_ALPHA_DOWN = 0.07
+
 
 _RAGE_LEVELS = (
     (0.125, "happy"),
@@ -277,30 +282,52 @@ class MetricsProvider:
 class SingularMetric:
     __slots__ = (
         'usage', 'label', 'box', '_last_v', '_last_suffix',
-        '_tip_base', '_name', '_icon',
+        '_tip_base', '_name', '_icon', '_level', '_warn', '_crit',
     )
 
-    def __init__(self, id, name, icon, css_class=None):
+    def __init__(self, id, name, icon, css_class=None, warn=0.6, crit=0.85):
         self._last_v = -1
         self._last_suffix = None
         self._name = name
         self._icon = icon
         self._tip_base = f'{icon} {name}'
+        self._level = None
+        self._warn = warn
+        self._crit = crit
+
         self.usage = Scale(
-            name=f'{id}-usage', value=0.25, orientation='v',
+            name=f'{id}-usage', value=0, orientation='v',
             inverted=True, v_align='fill', v_expand=True,
         )
+        self.usage.set_draw_value(False)
+        self.usage.set_sensitive(False)
+
         self.label = Label(name=f'{id}-label', markup=icon)
         self.box = Box(
             name=f'{id}-box', orientation='v', spacing=8,
             children=[self.usage, self.label],
         )
+
+        self.box.get_style_context().add_class('metric')
+        self.usage.get_style_context().add_class('metric-bar')
+
         if css_class is not None:
             self.usage.get_style_context().add_class(f'{css_class}-usage')
             self.label.get_style_context().add_class(f'{css_class}-label')
             self.box.get_style_context().add_class(f'{css_class}-box')
+
         self.box.set_tooltip_markup(self._tip_base)
-        self.usage.set_sensitive(False)
+        self._set_level(0.0)
+
+    def _set_level(self, v: float) -> None:
+        level = 'crit' if v >= self._crit else 'warn' if v >= self._warn else 'ok'
+        if level == self._level:
+            return
+        ctx = self.box.get_style_context()
+        if self._level is not None:
+            ctx.remove_class(self._level)
+        ctx.add_class(level)
+        self._level = level
 
     def set_icon(self, icon: str) -> None:
         if icon == self._icon:
@@ -314,6 +341,7 @@ class SingularMetric:
         if abs(self._last_v - v) > 0.005:
             self.usage.set_value(v)
             self._last_v = v
+            self._set_level(v)
         if tip_suffix is not None and tip_suffix != self._last_suffix:
             self._last_suffix = tip_suffix
             self.box.set_tooltip_markup(f'{self._tip_base}   <b>{tip_suffix}</b>')
@@ -332,7 +360,7 @@ class Metrics(Box):
         self._gpu_built = False
 
         self.rage = SingularMetric('rage', 'RAGE', icons.happy)
-        self.temp = SingularMetric('temp', 'TEMP', icons.temp)
+        self.temp = SingularMetric('temp', 'TEMP', icons.temp, warn=0.58, crit=0.75)
         self.disk = [SingularMetric('disk', 'DISK', icons.disk)]
         self.ram  = SingularMetric('ram',  'RAM',  icons.memory)
         self.cpu  = SingularMetric('cpu',  'CPU',  icons.cpu)

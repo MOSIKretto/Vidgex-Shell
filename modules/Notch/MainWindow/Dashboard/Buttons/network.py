@@ -19,7 +19,7 @@ from fabric.widgets.scrolledwindow import ScrolledWindow
 from fabric.widgets.stack import Stack
 
 import services.icons as icons
-from services.network import Subscriptions, strength_icon
+from services.network import Subscriptions, strength_icon, cancel_source as _cancel, has_ssid
 
 
 _QR_FRAME_W = 620
@@ -31,7 +31,7 @@ _WIFI_QR_FIELD = re.compile(r"((?:\\.|[^;\\])*);")
 _WIFI_QR_UNESCAPE = re.compile(r"\\(.)")
 _WIFI_QR_ESCAPE = str.maketrans({c: "\\" + c for c in '\\;,:"'})
 _gst_initialized = False
-
+_PAGE_TRANSITION_MS = 480
 
 def _ensure_gst() -> None:
     global _gst_initialized
@@ -66,10 +66,6 @@ def _save_qr(data: str, path: str) -> None:
 
 def _placeholder(ssid: str, strength: int = 0) -> dict:
     return {"ssid": ssid, "is_secured": True, "icon-name": strength_icon(strength)}
-
-def _cancel(source):
-    if source is not None:
-        GLib.source_remove(source)
 
 def _cls(widget, name: str, on: bool = True):
     ctx = widget.get_style_context()
@@ -705,7 +701,9 @@ class NetworkConnections(Box):
         )
 
         self.lists_stack = Stack(
-            transition_type="slide-left-right", h_expand=True, v_expand=True, v_align="fill",
+            transition_type="slide-left-right",
+            transition_duration=_PAGE_TRANSITION_MS,
+            h_expand=True, v_expand=True, v_align="fill",
         )
 
         self.connected_box = Box(spacing=2, orientation="vertical")
@@ -833,7 +831,7 @@ class NetworkConnections(Box):
     def _do_forget(self, _btn):
         if self.current_settings_ssid:
             self.nc.delete_saved_network(self.current_settings_ssid, self._on_action_done)
-            self._show_page(self._previous_page)
+        self._show_page(self._previous_page)
 
     def _do_disconnect_or_connect(self, _btn):
         ssid = self.current_settings_ssid
@@ -888,8 +886,8 @@ class NetworkConnections(Box):
                 WifiSlot._active_pw_slot._close_pw(animate_scroll=False)
             if self.lists_stack.get_visible_child_name() != "main":
                 self._show_page("main")
-                self.current_settings_ssid = None
-                self._reset_share()
+            self.current_settings_ssid = None
+            self._reset_share()
         return enabled
 
     def _on_device_ready(self, *_):
@@ -922,7 +920,7 @@ class NetworkConnections(Box):
             return False
 
         wifi = self.nc.wifi_device
-        current = None if wifi.ssid in ("", "Disconnected") else wifi.ssid
+        current = wifi.ssid if has_ssid(wifi.ssid) else None
         saved = self.nc.saved_networks()
         saved_set = frozenset(saved)
         avail_d = {ap["ssid"]: ap for ap in wifi.access_points}

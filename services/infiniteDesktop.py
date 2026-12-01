@@ -11,6 +11,7 @@ import time
 import evdev
 from evdev import ecodes
 
+
 # ── env ──────────────────────────────────────────────────────────────────────
 
 
@@ -38,14 +39,17 @@ _HOTPLUG_SETTLE_S    = 0.15
 _RECONNECT_MIN_S     = 1.0
 _RECONNECT_MAX_S     = 30.0
 
+
 # ── state ────────────────────────────────────────────────────────────────────
 STATE_DIR = os.path.expanduser("~/.cache/vidgex-shell/vidgex_session")
 os.makedirs(STATE_DIR, exist_ok=True)
+
 
 # Порядок захвата: mode_lock -> lock. _devices_lock — листовой, вложенных захватов нет.
 lock = threading.Lock()
 mode_lock = threading.RLock()
 _devices_lock = threading.Lock()
+
 
 st = {
     'holders': {'sup': set(), 'alt': set(), 'btn': set()},
@@ -59,8 +63,13 @@ _motion_active = False
 _motion_seq = 0
 _ignore_hold = False
 
+
 _ws_mode_cache: dict[int, tuple[int, dict, float]] = {}  # ws_id -> (mode, data, mtime)
 _current_ws_id: int | None = None
+
+# Воркспейсы, для которых «canvas по умолчанию» уже применён в этом запуске.
+# Ручной возврат в тайлинг после этого не отменяется до перезапуска.
+_auto_done: set[int] = set()
 
 
 def _invalidate_ws_cache(ws_id=None):
@@ -96,6 +105,7 @@ def _held():
 
 
 # ── Hyprland IPC ─────────────────────────────────────────────────────────────
+
 
 @functools.cache
 def _hypr_socket_path(name):
@@ -139,6 +149,7 @@ _raw_cmds: list[str] = []
 _pending_moves: dict[str, tuple[int, int]] = {}
 _worker_busy = False
 _worker_started = False
+
 
 # pcall: окно могло закрыться между расчётом кадра и исполнением; остальные окна кадра
 # не должны потеряться из-за одной ошибки dispatch
@@ -211,6 +222,10 @@ def _float_toggle_cmd(addr):
     )
 
 
+def _center_cmd(addr):
+    return f'hl.dispatch(hl.dsp.window.center({{ window = "address:{addr}" }}))'
+
+
 def _ws_clients(ws_id):
     return [w for w in hc(['clients']) if w['workspace']['id'] == ws_id]
 
@@ -245,6 +260,7 @@ def _view_box(rects):
 
 
 # ── per-workspace mode: ws_{N}_layout.json = "<0|1>\n<json>" ─────────────────
+
 
 def _read_ws_file(ws_id):
     with mode_lock:
@@ -326,15 +342,10 @@ def _active_canvas_ws():
     return ws_id if is_canvas_mode(ws_id) else None
 
 
-def toggle_mode(silent: bool = False):
-    global _current_ws_id
+def _toggle_ws(ws_id, silent: bool = False):
+    """Переключает режим указанного воркспейса (не обязательно активного)."""
     with mode_lock:
         _end_zoom()
-
-        ws_id = hc(['activeworkspace']).get('id')
-        _current_ws_id = ws_id
-        if ws_id is None:
-            return
 
         mode, data = _read_ws_file(ws_id)
         canvas = mode == 1
@@ -360,15 +371,54 @@ def toggle_mode(silent: bool = False):
             })
         _write_ws_file(ws_id, not canvas, data)
         _submit(cmds, moves)
+        # Любое переключение режима закрывает вопрос «canvas по умолчанию» для этого стола
+        _auto_done.add(ws_id)
         if not silent:
             _fire_mode_change(ws_id, not canvas)
         _bump_epoch()
+
+
+def toggle_mode(silent: bool = False):
+    global _current_ws_id
+    with mode_lock:
+        ws_id = hc(['activeworkspace']).get('id')
+        _current_ws_id = ws_id
+        if ws_id is None:
+            return
+        _toggle_ws(ws_id, silent)
 
 
 def enable_canvas():
     with mode_lock:
         if not is_canvas_mode():
             toggle_mode()
+
+
+def _ensure_canvas(ws_id, notify: bool = True) -> bool:
+    """Canvas по умолчанию: один раз за запуск переводит воркспейс в canvas.
+
+    True — воркспейс был переведён сейчас. Специальные воркспейсы (id <= 0) не трогаются.
+    Если IPC упал посреди перевода, воркспейс не помечается обработанным (повтор позже).
+    """
+    if ws_id is None or ws_id <= 0:
+        return False
+    with mode_lock:
+        if ws_id in _auto_done:
+            return False
+        if is_canvas_mode(ws_id):
+            _auto_done.add(ws_id)
+            return False
+        _toggle_ws(ws_id, silent=True)  # помечает ws_id в _auto_done
+        if notify:
+            _fire_mode_change(ws_id, True)
+        return True
+
+
+def _ensure_all_workspaces():
+    """Все уже существующие воркспейсы — в canvas (при старте и переподключении к IPC)."""
+    with mode_lock:
+        for ws in hc(['workspaces']):
+            _ensure_canvas(ws.get('id'))
 
 
 def _center_camera_on_window(ws_id, win_addr):
@@ -391,20 +441,35 @@ def _center_camera_on_window(ws_id, win_addr):
 
 # ── Hyprland events ──────────────────────────────────────────────────────────
 
+
 def _addr(raw: str) -> str:
     return raw if raw.startswith("0x") else f"0x{raw}"
 
 
+def _find_client(addr):
+    return next((w for w in hc(['clients']) if w['address'] == addr), None)
+
+
 def _float_opened_window(addr):
     with mode_lock:
-        w = next((w for w in hc(['clients']) if w['address'] == addr), None)
-        if w is None or w['floating'] or not is_canvas_mode(w['workspace']['id']):
+        w = _find_client(addr)
+        if w is None:
             return
-        _submit([
-            _float_toggle_cmd(addr),
-            _resize_cmd(addr, 800, 600),
-            f'hl.dispatch(hl.dsp.window.center({{ window = "address:{addr}" }}))',
-        ])
+        ws_id = w['workspace']['id']
+        if _ensure_canvas(ws_id):
+            # Стол только что переведён в canvas: дожидаемся исполнения команд
+            # и перечитываем состояние окна (его могло уже сделать плавающим)
+            _flush_batch()
+            w = _find_client(addr)
+            if w is None:
+                return
+        if not is_canvas_mode(ws_id):
+            return
+        cmds = [] if w['floating'] else [_float_toggle_cmd(addr)]
+        if not cmds and w['size'][0] == 800 and w['size'][1] == 600:
+            return
+        cmds += [_resize_cmd(addr, 800, 600), _center_cmd(addr)]
+        _submit(cmds)
 
 
 def _switch_workspace(new_ws_id: int):
@@ -413,6 +478,8 @@ def _switch_workspace(new_ws_id: int):
         if new_ws_id == _current_ws_id:
             return
         _current_ws_id = new_ws_id
+        # Уведомление ниже одно, поэтому здесь без notify
+        _ensure_canvas(new_ws_id, notify=False)
         _fire_mode_change(new_ws_id, is_canvas_mode(new_ws_id))
 
 
@@ -431,8 +498,11 @@ def _on_open_window(args: str):
     ws_name = rest.partition(',')[0]
     # У числовых воркспейсов name == id: режим берётся из кэша без IPC.
     # Именованные/special проверяются по списку clients.
-    if ws_name.isdigit() and not is_canvas_mode(int(ws_name)):
-        return
+    if ws_name.isdigit():
+        ws_id = int(ws_name)
+        _ensure_canvas(ws_id)
+        if not is_canvas_mode(ws_id):
+            return
     _float_opened_window(_addr(addr))
 
 
@@ -455,6 +525,8 @@ def _stream_hypr_events():
         s.settimeout(None)
         with mode_lock:
             _current_ws_id = hc(['activeworkspace']).get('id')
+            # Все существующие воркспейсы стартуют в canvas
+            _ensure_all_workspaces()
         with s.makefile('rb') as stream:
             for raw_line in stream:
                 name, _, args = raw_line.partition(b">>")
@@ -479,6 +551,7 @@ def hyprland_ipc_listener():
 
 # ── Input: один поток на evdev-устройства + inotify (poll) ───────────────────
 
+
 _KEY_HOLDERS = {
     ecodes.KEY_LEFTMETA: 'sup', ecodes.KEY_RIGHTMETA: 'sup',
     ecodes.KEY_LEFTALT: 'alt',  ecodes.KEY_RIGHTALT: 'alt',
@@ -492,6 +565,7 @@ _ABS_XY = (ecodes.ABS_X, ecodes.ABS_Y)
 _BENIGN_OPEN_ERRNO = (errno.ENODEV, errno.ENOENT, errno.EACCES, errno.EPERM)
 _GONE_ERRNO = (errno.ENODEV, errno.ENOENT)
 _POLL_DEAD = select.POLLHUP | select.POLLERR | select.POLLNVAL
+
 
 _libc = ctypes.CDLL("libc.so.6", use_errno=True)
 _IN_ATTRIB = 0x00000004
@@ -705,9 +779,9 @@ def _read_device(d: _Dev) -> bool:
                 # Автоповтор (value == 2) удерживаемой клавиши состояния не меняет
                 if e.value != 2:
                     _set_holder(holder, d.path, bool(e.value))
-                    if e.code in _TOUCH_CODES:
-                        d.reset_abs()
-                        last_abs = d.last_abs
+                if e.code in _TOUCH_CODES:
+                    d.reset_abs()
+                    last_abs = d.last_abs
             elif e.value in (1, 2) and e.code in _NAV_KEYS:
                 with lock:
                     if st['holders']['alt']:
@@ -800,6 +874,7 @@ def _input_loop():
 
 # ── Camera / Gesture ─────────────────────────────────────────────────────────
 # Камера без зума: экран = мир + off.
+
 
 def _take_frame_input():
     """Один захват лока на кадр: состояние жеста + накопленные counts (с обнулением)."""
@@ -970,13 +1045,13 @@ class _Gesture:
             elif self.inertia:
                 if not active:
                     self._pan(self.vel[0], self.vel[1])
-                self.vel[0] *= _INERTIA_DECAY
-                self.vel[1] *= _INERTIA_DECAY
-                if abs(self.vel[0]) < _INERTIA_THRESHOLD and abs(self.vel[1]) < _INERTIA_THRESHOLD:
-                    self.vel[0] = self.vel[1] = 0.0
-                    self.inertia = False
-                    if self.dirty:
-                        self._flush_all()
+                    self.vel[0] *= _INERTIA_DECAY
+                    self.vel[1] *= _INERTIA_DECAY
+                    if abs(self.vel[0]) < _INERTIA_THRESHOLD and abs(self.vel[1]) < _INERTIA_THRESHOLD:
+                        self.vel[0] = self.vel[1] = 0.0
+                        self.inertia = False
+                        if self.dirty:
+                            self._flush_all()
         elif self.kind == 'wait':
             if moved or self.probe_pending:
                 self._probe_dragged()

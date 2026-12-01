@@ -38,14 +38,13 @@ hl.on("hyprland.start", function ()
     hl.exec_cmd("python3 ~/.config/hypr/Vidgex-Shell/main.py")
     hl.exec_cmd("wl-paste --type text --watch cliphist store")
     hl.exec_cmd("wl-paste --type image --watch cliphist store")
-    hl.exec_cmd("awww-daemon")
     hl.exec_cmd("hypridle")
 end)
 
 -- #############
 -- ### ЦВЕТА ###
 -- #############
-local colors = require("Vidgex-Shell/vidgex-shell-conf/colors")
+local colors = require("Vidgex-Shell/services/Colors/colors")
 
 hl.config({
     general = {
@@ -84,3 +83,9 @@ require("Vidgex-Shell/vidgex-shell-conf/animations")
 -- ### ПРАВИЛА ###
 -- ###############
 require("Vidgex-Shell/vidgex-shell-conf/rules")
+
+-- ################
+-- ### МОНИТОРЫ ###
+-- ################
+require("Vidgex-Shell/vidgex-shell-conf/monitors")
+

@@ -1,0 +1,226 @@
+/* ── Общие стили текста ─────────────────────────────────────────────────── */
+#notification-summary,
+#button-label,
+#nhh,
+#notif-date-sep-label {
+  font-weight: bold;
+}
+
+#notification-summary { color: var(--primary); }
+
+#notification-app-name,
+#notification-app-count,
+#notification-body,
+#notif-close-label,
+#notif-date-sep-label {
+  color: var(--outline);
+}
+
+#notification-timestamp { color: var(--surface-bright); }
+
+
+/* ── Картинка и разделитель ─────────────────────────────────────────────── */
+#notification-image image { border-radius: 12px; }
+
+#notif-sep {
+  padding: 2px;
+  border-radius: 12px;
+  background-color: var(--surface-bright);
+  margin: 0 8px;
+}
+
+
+/* ── Всплывающее уведомление (popup-окно) — без изменений ──────────────── */
+#notch-notification-inner > #notification-box {
+  border-radius: 12px;
+  padding: 16px;
+  background-color: var(--shadow);
+  min-width: 330px;
+}
+
+#notch-notification-inner #notif-close-button {
+  background-color: var(--surface);
+  border-radius: 12px;
+  padding: 8px;
+}
+#notch-notification-inner #notif-close-button:hover  { background-color: var(--surface-bright); }
+#notch-notification-inner #notif-close-button:active { background-color: var(--primary); }
+#notch-notification-inner #notif-close-button:active #notif-close-label { color: var(--on-primary); }
+
+
+/* ── Карточка живого уведомления — без изменений ───────────────────────── */
+#live-notification-card {
+  border-radius: 12px;
+  padding: 16px;
+  border: 2px solid var(--primary);
+  background-color: var(--shadow);
+  margin-top: 8px;
+  min-width: 330px;
+}
+
+#action-button {
+  border-radius: 12px;
+  background-color: var(--surface);
+  padding: 8px;
+  margin-top: 8px;
+}
+#action-button:hover  { background-color: var(--surface-bright); }
+#action-button:active { background-color: var(--primary); }
+#action-button:active #button-label { color: var(--on-primary); }
+
+/* Кнопка закрытия живых уведомлений */
+#notif-close-button {
+  background-color: var(--surface);
+  border-radius: 12px;
+  padding: 8px;
+}
+#notif-close-button:hover,
+#notif-close-button:focus  { background-color: var(--surface-bright); }
+#notif-close-button:active { background-color: var(--primary); }
+#notif-close-button:active #notif-close-label { color: var(--on-primary); }
+#notif-close-label { font-size: 16px; }
+
+
+
+/* =========================================================================
+   ВКЛАДКА NOTIFICATIONS
+   ========================================================================= */
+
+#nhh {
+  color: var(--foreground);
+}
+
+/* Кнопки шапки: беззвучный режим и очистка */
+#nhh-dnd,
+#nhh-button {
+  background-color: var(--surface);
+  border-radius: 24px;
+  padding: 8px;
+  margin: 2px;
+  border: 1px solid var(--surface-bright);
+  transition: all 0.3s cubic-bezier(0.25, 0.8, 0.25, 1);
+  font-weight: bold;
+}
+
+#nhh-dnd-label {
+  font-size: 20px;
+}
+
+#nhh-button-label {
+  font-size: 20px;
+  color: var(--primary);
+}
+
+#nhh-dnd:hover,
+#nhh-button:hover {
+  background-color: var(--surface-bright);
+  border-color: var(--primary);
+}
+
+#nhh-dnd:active,
+#nhh-button:active,
+#nhh-dnd.pressed {
+  background-color: var(--primary);
+  border-color: var(--primary);
+  color: var(--on-primary);
+  border-radius: 12px;
+}
+
+#nhh-dnd:active #nhh-dnd-label,
+#nhh-button:active #nhh-button-label,
+#nhh-dnd.pressed #nhh-dnd-label {
+  color: var(--on-primary);
+}
+
+/* Очистка недоступна, когда история пуста */
+#nhh-button:disabled,
+#nhh-button:disabled:hover {
+  background-color: var(--surface);
+  border-color: var(--surface-bright);
+  opacity: 0.5;
+}
+#nhh-button:disabled #nhh-button-label { color: var(--outline); }
+
+/* Та же анимация, что у Scan */
+#nhh-button.scanning {
+  color: var(--primary);
+  background: linear-gradient(90deg, transparent 25%, var(--surface-bright) 50%, transparent 75%);
+  background-size: 200% 100%;
+  border-color: var(--primary);
+  animation-name: scanning-shine;
+  animation-duration: 1.5s;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+}
+
+/* Дублирует @keyframes из Wi-Fi CSS, чтобы файл был самодостаточным */
+@keyframes scanning-shine {
+  0%   { background-position: 200% 0;  border-width: 1px; }
+  50%  { background-position: -200% 0; border-width: 2px; }
+  100% { background-position: 200% 0;  border-width: 1px; }
+}
+
+
+/* ── Пустое состояние ───────────────────────────────────────────────────── */
+.notif-empty-icon {
+  color: var(--outline);
+  opacity: 0.7;
+}
+
+.notif-empty-label {
+  font-size: 15px;
+  font-weight: bold;
+  color: var(--outline);
+}
+
+
+/* ── Разделители дат ────────────────────────────────────────────────────── */
+#notification-date-box {
+  margin-top: 12px;
+  margin-bottom: 4px;
+  padding: 0 12px;
+}
+
+#notification-date-header {
+  font-size: 13px;
+  font-weight: bold;
+  color: var(--outline);
+}
+
+
+/* ── Карточки уведомлений (минимализм) ──────────────────────────────────── */
+/* Плоская карточка: без градиента и теней. Рамка прозрачная, чтобы размер
+   не прыгал, и появляется только при наведении. Удаляется свайпом влево. */
+#notification-box-hist {
+  padding: 8px 10px;
+  background-color: var(--surface);
+  background-image: none;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  box-shadow: none;
+  transition: border-color 0.2s ease;
+}
+
+#notification-box-hist:hover {
+  background-color: var(--surface);
+  border-color: var(--primary);
+}
+
+/* Тонкие «корешки» под собранной колодой */
+#deck-ghost {
+  background-color: var(--surface-bright);
+  background-image: none;
+  border: none;
+  border-radius: 12px;
+  box-shadow: none;
+}
+
+/* Время справа на карточке */
+#notif-time-label {
+  font-size: 14px;
+  color: var(--outline);
+  margin: 0;
+}
+
+#side-glyph-left,
+#side-glyph-right { color: var(--primary); }

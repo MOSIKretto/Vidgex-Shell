@@ -6,15 +6,15 @@ from fabric.widgets.box import Box
 from fabric.widgets.stack import Stack
 
 from modules.Notch.MainWindow.musicPlayer import Player
-from modules.Notch.MainWindow.wallpapers import WallpaperSelector
+from modules.Notch.MainWindow.monitors import Monitor
 from modules.Notch.MainWindow.dashboard import Dashboard
 
 
-_NAV_ITEMS = ("dashboard", "player", "wallpapers", "close")
+_NAV_ITEMS = ("dashboard", "player", "monitors", "close")
 _DASHBOARD_APPLETS = frozenset({"dashboard", "network_applet", "bluetooth"})
 
-_INDICATOR_MS = 350   # скольжение плашки
-_STACK_MS = 480       # слайд содержимого (у Gtk.Stack easing фиксированный, меняется только время)
+_INDICATOR_MS = 350
+_STACK_MS = 480
 
 
 def _smootherstep(t: float) -> float:
@@ -22,26 +22,22 @@ def _smootherstep(t: float) -> float:
 
 
 class SlidingIndicator(Gtk.DrawingArea):
-    """Плашка, плавно переезжающая к целевому прямоугольнику."""
-
     def __init__(self, duration_ms: int = _INDICATOR_MS):
         super().__init__(name="switcher-indicator")
-        self._duration = duration_ms * 1000      # микросекунды (frame clock)
-        self._cur = None                         # [x, y, w, h] текущее
+        self._duration = duration_ms * 1000
+        self._cur = None
         self._from = None
-        self._to = None                          # (x, y, w, h) цель
+        self._to = None
         self._t0 = None
         self._tick_id = 0
         self.set_hexpand(True)
 
-    # --- публичное API ---
     def move_to(self, x, y, w, h, animate: bool = True) -> None:
         target = (x, y, w, h)
-        if target == self._to:                   # цель не изменилась: не прерываем анимацию
+        if target == self._to:
             return
         self._to = target
 
-        # Ресайз во время анимации: просто обновляем цель, плашка доедет сама
         if not animate and self._tick_id:
             return
 
@@ -64,7 +60,6 @@ class SlidingIndicator(Gtk.DrawingArea):
             self.remove_tick_callback(self._tick_id)
             self._tick_id = 0
 
-    # --- внутреннее ---
     def _on_tick(self, _widget, clock) -> bool:
         now = clock.get_frame_time()
         if self._t0 is None:
@@ -99,13 +94,13 @@ class MainWindow(Box):
         self._destroyed = False
 
         self.dashboard = Dashboard(notch=notch)
-        self.wallpapers = WallpaperSelector()
+        self.monitors = Monitor()
         self.player = Player()
 
         self._sections = {
             "dashboard": self.dashboard,
             "player":    self.player,
-            "wallpapers": self.wallpapers,
+            "monitors":  self.monitors,
         }
 
         self.stack = Stack(
@@ -115,9 +110,9 @@ class MainWindow(Box):
             v_expand=True,
         )
         self.stack.set_homogeneous(False)
-        self.stack.add_titled(self.dashboard,   "dashboard",  "Dashboard")
-        self.stack.add_titled(self.player,      "player",     "Player")
-        self.stack.add_titled(self.wallpapers,  "wallpapers", "Wallpapers")
+        self.stack.add_titled(self.dashboard, "dashboard", "Dashboard")
+        self.stack.add_titled(self.player,    "player",    "Player")
+        self.stack.add_titled(self.monitors,  "monitors",  "Monitors")
 
         self.switcher = Gtk.StackSwitcher(name="switcher", spacing=8)
         self.switcher.set_stack(self.stack)
@@ -144,10 +139,9 @@ class MainWindow(Box):
                     child, True, True, 0, Gtk.PackType.START
                 )
                 self._size_group.add_widget(child)
-                self._nav_buttons.append(child)      # порядок = порядок страниц стека
-        self._nav_buttons.append(self.close_button)  # индекс 3
+                self._nav_buttons.append(child)
+        self._nav_buttons.append(self.close_button)
 
-        # --- Скользящий индикатор: Overlay(main=indicator, overlay=switcher) ---
         self.indicator = SlidingIndicator()
         self.switcher_overlay = Gtk.Overlay()
         self.switcher_overlay.add(self.indicator)
@@ -157,7 +151,6 @@ class MainWindow(Box):
         self._indicator_group.add_widget(self.indicator)
         self._indicator_group.add_widget(self.switcher)
 
-        # после раскладки кнопок пересчитываем цель (без анимации: это ресайз)
         self.switcher.connect_after(
             "size-allocate", lambda *_: self._sync_indicator(animate=False)
         )
@@ -179,7 +172,17 @@ class MainWindow(Box):
         self.connect("destroy", lambda *_: self.cleanup())
         self.show_all()
 
-    # ------------------------------------------------------------------
+    @property
+    def current_section(self) -> str:
+        """Имя последней открытой секции (видимый child стека)."""
+        if self._destroyed or not self._sections:
+            return "dashboard"
+        child = self.stack.get_visible_child()
+        for name, widget in self._sections.items():
+            if widget is child:
+                return name
+        return "dashboard"
+
     def _sync_indicator(self, animate: bool = True) -> None:
         if self._destroyed:
             return
@@ -187,7 +190,7 @@ class MainWindow(Box):
         w = btn.get_allocated_width()
         h = btn.get_allocated_height()
         if w <= 1 or h <= 1:
-            return                                   # ещё не размещена
+            return
         pos = btn.translate_coordinates(self.indicator, 0, 0)
         if pos is None:
             return
@@ -220,7 +223,7 @@ class MainWindow(Box):
         if self._destroyed:
             return
         self._cur_idx = idx
-        sw_ctx  = self.switcher.get_style_context()
+        sw_ctx = self.switcher.get_style_context()
         btn_ctx = self.close_button.get_style_context()
 
         if idx < 3:
@@ -232,7 +235,7 @@ class MainWindow(Box):
             sw_ctx.add_class("close-focused")
             btn_ctx.add_class("focused")
 
-        self._sync_indicator()   # нужен и для close, и для close -> уже видимая вкладка
+        self._sync_indicator()
 
     def _on_key_press(self, _, event) -> bool:
         if self._destroyed:
@@ -249,7 +252,7 @@ class MainWindow(Box):
         if event.keyval in (Gdk.KEY_Return, Gdk.KEY_KP_Enter, Gdk.KEY_space):
             if self._cur_idx == 3:
                 self.notch.close_notch()
-                return True
+            return True
 
         if event.keyval not in (Gdk.KEY_Left, Gdk.KEY_Right):
             return False
@@ -274,7 +277,7 @@ class MainWindow(Box):
         self.indicator.stop()
         self.dashboard.cleanup()
         self.player.cleanup()
-        self.wallpapers.cleanup()
+        self.monitors.cleanup()
         self.notch = None
         self._sections = None
         self._size_group = None

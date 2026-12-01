@@ -23,16 +23,6 @@ def _smootherstep(t: float) -> float:
 
 
 class TriggerRow(Box):
-    """Ряд кнопок-триггеров, рисующий скользящую плашку ПОД кнопками.
-
-    Плашка рисуется в обработчике сигнала "draw". Он срабатывает ДО
-    стандартной отрисовки Gtk.Box (то есть до детей), поэтому плашка
-    оказывается под кнопками. do_draw не переопределяется, отрисовку
-    детей мы не трогаем.
-    Состояние плашки: [x, y, w, h, alpha]. Цвет и border-radius берутся
-    из CSS: `#quick-trigger-row.trigger-plate` (см. bar.css).
-    """
-
     PLATE_CLASS = "trigger-plate"
 
     def __init__(self, duration_ms: int = 350, **kwargs):

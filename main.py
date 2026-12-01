@@ -9,8 +9,8 @@ from fabric.utils import get_relative_path
 
 from modules.notch import Notch
 from modules.bar import Bar
-from modules.dock import Dock
 
+from services.infiniteDesktop import start_canvas_daemon
 from services.corners import Corners
 from services.Notifications.notificationServer import NotificationServer
 from services.session import SessionManager, AppResolver
@@ -21,21 +21,25 @@ setproctitle.setproctitle("vidgex-shell")
 notification_server = NotificationServer()
 bar = Bar()
 notch = Notch()
-dock = Dock()
+
 
 bar.notch = notch
 notch.bar = weakref.ref(bar)
 
-app = Application("vidgex-shell", bar, notch, dock, Corners())
+
+app = Application("vidgex-shell", bar, notch, Corners())
 css_path = get_relative_path("main.css")
 app.set_stylesheet_from_file(css_path)
 app.set_css = lambda: app.set_stylesheet_from_file(css_path)
 
+
 session = SessionManager(resolver=AppResolver())
+
 
 
 def run():
     session.restore()
+    start_canvas_daemon()
 
     hypr = Hyprland()
     for event in ("openwindow", "closewindow", "movewindow"):

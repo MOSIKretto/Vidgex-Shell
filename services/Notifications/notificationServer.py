@@ -161,9 +161,18 @@ class NotificationServer(Notifications):
         return data
 
     def _on_notification_added(self, _server, _notif_id) -> None:
-        self._sound.play()
-        self._left_glyph.trigger()
-        self._right_glyph.trigger()
+        GLib.idle_add(self._fire_effects)
+
+    def _fire_effects(self) -> bool:
+        if self._cleaned:
+            return False
+        try:
+            self._left_glyph.trigger()
+            self._right_glyph.trigger()
+            self._sound.play()
+        except Exception as e:
+            print(f"[NotificationServer] эффекты: {e}")
+        return False
 
     def cleanup(self) -> None:
         if self._cleaned:

@@ -1,15 +1,18 @@
 from bisect import bisect_right
+from typing import NamedTuple
 import threading
 import time
 import weakref
 
 import psutil
-import gi
 
+import gi
 gi.require_version("NM", "1.0")
 from gi.repository import GLib, NM
 
 from fabric.core.service import Property, Service, Signal
+
+import services.icons as icons
 
 
 _SEC = getattr(NM, "80211ApSecurityFlags")
@@ -33,16 +36,54 @@ _SIGNAL_ICONS = tuple(
 _WIFI_STATE_ICONS = {"activating": "network-wireless-acquiring-symbolic"}
 
 
+# ── Общие константы Wi-Fi (кнопка в Notch и быстрая панель) ──────────
+DISCONNECTED = "Disconnected"
+SSID_SHORT_LIMIT = 6
+WIFI_SIGNAL_THRESHOLDS = (25, 50, 75)
+WIFI_ICONS = (icons.wifi_0, icons.wifi_1, icons.wifi_2, icons.wifi_3)
+WIFI_ANIM_FRAMES = (
+    icons.wifi_0, icons.wifi_1, icons.wifi_2, icons.wifi_3, icons.wifi_2, icons.wifi_1,
+)
+WIFI_ANIM_INTERVAL_MS = 500
+# True  — анимация и пока сеть не выбрана (как в кнопке Notch).
+# False — анимация только во время реального подключения (нулевая нагрузка в простое).
+WIFI_ANIM_WHEN_IDLE = True
+WIFI_STATE_DEBOUNCE_MS = 100
+
+
+def cancel_source(source):
+    """Снимает GLib-источник, если он есть. Всегда возвращает None,
+    чтобы можно было писать `self._id = cancel_source(self._id)`."""
+    if source is not None:
+        GLib.source_remove(source)
+    return None
+
+
+def has_ssid(ssid: str | None) -> bool:
+    return ssid not in (None, "", DISCONNECTED)
+
+
+def short_ssid(text: str, limit: int = SSID_SHORT_LIMIT) -> str:
+    return text[:limit].rstrip() + "..." if len(text) > limit else text
+
+
+def wifi_signal_icon(strength: int) -> str:
+    return WIFI_ICONS[bisect_right(WIFI_SIGNAL_THRESHOLDS, strength)]
+
+
 def strength_icon(strength: int) -> str:
     return _SIGNAL_ICONS[bisect_right(_SIGNAL_THRESHOLDS, strength)]
+
 
 def _ssid(raw) -> str:
     if raw is None or raw.get_size() == 0:
         return ""
     return NM.utils_ssid_to_utf8(raw.get_data())
 
+
 def _ssid_is(raw, ssid: str) -> bool:
     return bool(ssid) and _ssid(raw) == ssid
+
 
 def _key_mgmt(ap) -> str | None:
     flags = ap.get_wpa_flags() | ap.get_rsn_flags()
@@ -54,12 +95,15 @@ def _key_mgmt(ap) -> str | None:
         return "wpa-psk"
     return None
 
+
 def _is_secured(ap) -> bool:
     return bool(ap.get_flags() & _AP_FLAGS.PRIVACY or ap.get_wpa_flags() or ap.get_rsn_flags())
+
 
 def _conn_state(device) -> str:
     conn = device.get_active_connection()
     return "deactivated" if conn is None else _CONN_STATES.get(conn.get_state(), "deactivated")
+
 
 def _best_aps(device) -> dict:
     best = {}
@@ -162,9 +206,7 @@ class Wifi(_NMDevice):
             self._connect(device, signal, self._schedule_ap_list)
 
     def cleanup(self):
-        if self._ap_list_source is not None:
-            GLib.source_remove(self._ap_list_source)
-            self._ap_list_source = None
+        self._ap_list_source = cancel_source(self._ap_list_source)
         self._ap = None
         super().cleanup()
 
@@ -183,7 +225,7 @@ class Wifi(_NMDevice):
             "internet": internet,
             "strength": strength,
             "frequency": -1 if ap is None else ap.get_frequency(),
-            "ssid": "Disconnected" if ap is None else _ssid(ap.get_ssid()),
+            "ssid": DISCONNECTED if ap is None else _ssid(ap.get_ssid()),
             "state": _DEVICE_STATES.get(self._device.get_state(), "unknown"),
             "icon-name": icon,
         }
@@ -383,7 +425,7 @@ class NetworkClient(_Subscriber):
         ethernet, wifi = self.ethernet_device, self.wifi_device
         if ethernet is not None and ethernet.internet in ("activated", "activating"):
             primary = "ethernet"
-        elif wifi is not None and wifi.enabled and wifi.ssid not in ("", "Disconnected"):
+        elif wifi is not None and wifi.enabled and has_ssid(wifi.ssid):
             primary = "wifi"
         else:
             primary = "none"
@@ -549,6 +591,126 @@ class NetworkClient(_Subscriber):
 
 
 # ──────────────────────────────────────────────────────────────────────
+# Единое представление состояния Wi-Fi для всех UI-потребителей
+# (кнопка в Notch, вкладка и кнопка вызова в QuickPanel)
+# ──────────────────────────────────────────────────────────────────────
+
+
+def connected_ssid(wifi) -> str | None:
+    """SSID, если Wi-Fi реально подключён и интернет активен, иначе None."""
+    if wifi is not None and has_ssid(wifi.ssid) and wifi.internet == "activated":
+        return wifi.ssid
+    return None
+
+
+class WifiStatus(NamedTuple):
+    icon: str | None = None     # при animate=True иконка берётся из WIFI_ANIM_FRAMES
+    ssid: str | None = None     # None -> подзаголовок скрыт / "Disconnected"
+    animate: bool = False
+    disabled: bool = False
+
+
+def wifi_status(client) -> WifiStatus:
+    """Единственное место, где решается, какую иконку/подпись показывать."""
+    wifi, eth = client.wifi_device, client.ethernet_device
+    if wifi is not None and not wifi.enabled:
+        return WifiStatus(icons.wifi_off, disabled=True)
+    if client.primary_device == "ethernet":
+        return WifiStatus(icons.world if eth.internet == "activated" else icons.world_off)
+    if wifi is None:
+        return WifiStatus(icons.wifi_off)
+    if wifi.internet == "activating":
+        return WifiStatus(animate=True)
+    ssid = connected_ssid(wifi)
+    if ssid:
+        return WifiStatus(wifi_signal_icon(wifi.strength), ssid)
+    # Включён, но не подключён: анимация или статичная иконка — по флагу.
+    return WifiStatus(icons.wifi_0, animate=WIFI_ANIM_WHEN_IDLE)
+
+
+class WifiIconState:
+    """Иконка + анимация + подзаголовок поверх wifi_status().
+
+    on_icon(markup)     — сменилась иконка (в т.ч. кадр анимации);
+    on_subtitle(ssid)   — ssid подключённой сети или None;
+    on_status(status)   — полный WifiStatus (например, для `disabled`).
+    """
+
+    def __init__(self, client, on_icon, on_subtitle=None, on_status=None):
+        self._cl = client
+        self._on_icon = on_icon
+        self._on_subtitle = on_subtitle
+        self._on_status = on_status
+        self._subs = Subscriptions()
+        self._wifi = None
+        self._uid = None
+        self._aid = None
+        self._ast = 0
+        self._last_ico = None
+        self._running = False
+
+    def start(self) -> None:
+        self._running = True
+        self._last_ico = None
+        self._subs.connect(self._cl, "device-ready", self._on_ready)
+        self._subs.connect(self._cl, "notify::primary-device", self._sched)
+        self._on_ready()
+
+    def stop(self) -> None:
+        self._running = False
+        self._aid = cancel_source(self._aid)
+        self._uid = cancel_source(self._uid)
+        self._subs.clear()
+        self._wifi = None
+
+    def _on_ready(self, *_args) -> None:
+        self._wifi = self._subs.rebind(self._wifi, self._cl.wifi_device, "changed", self._sched)
+        self._sched()
+
+    def _sched(self, *_args) -> None:
+        if self._uid is None:
+            self._uid = GLib.timeout_add(WIFI_STATE_DEBOUNCE_MS, self._flush)
+
+    def _flush(self) -> bool:
+        self._uid = None
+        self.update_state()
+        return False
+
+    def _set_icon(self, markup: str) -> None:
+        if self._last_ico != markup:
+            self._last_ico = markup
+            self._on_icon(markup)
+
+    def _start_anim(self) -> None:
+        if self._aid is None:
+            self._ast = 0
+            self._anim()  # первый кадр сразу, без паузы
+            self._aid = GLib.timeout_add(WIFI_ANIM_INTERVAL_MS, self._anim)
+
+    def _anim(self) -> bool:
+        if not self._running:
+            self._aid = None
+            return False
+        self._set_icon(WIFI_ANIM_FRAMES[self._ast])
+        self._ast = (self._ast + 1) % len(WIFI_ANIM_FRAMES)
+        return True
+
+    def update_state(self) -> None:
+        if not self._running:
+            return
+        status = wifi_status(self._cl)
+        if self._on_status:
+            self._on_status(status)
+        if self._on_subtitle:
+            self._on_subtitle(status.ssid)
+        if status.animate:
+            self._start_anim()
+        else:
+            self._aid = cancel_source(self._aid)
+            self._set_icon(status.icon)
+
+
+# ──────────────────────────────────────────────────────────────────────
 # Shared network speed provider (DL/UL throughput) — единый поток опроса
 # psutil.net_io_counters, разделяемый Dashboard metrics и QuickPanel WiFi
 # tab. Ref-counted через subscribe/unsubscribe: поток работает только пока
@@ -557,6 +719,7 @@ class NetworkClient(_Subscriber):
 # по смыслу, но независимыми сущностями выше (класс Subscriptions,
 # self._subs у _Subscriber) — это разные механизмы в одном файле.
 # ──────────────────────────────────────────────────────────────────────
+
 
 def fmt_speed(bps: float) -> str:
     bits = bps * 8.0
@@ -580,6 +743,7 @@ def fmt_speed_short(bps: float) -> str:
 
 _SPEED_WARMUP = 0.15
 _SPEED_INTERVAL = 2.0
+
 
 _speed_prov = None  # type: NetSpeedProvider | None
 _speed_subs: weakref.WeakSet = weakref.WeakSet()
@@ -631,7 +795,7 @@ class NetSpeedProvider:
                 self.dl = max(0.0, (net.bytes_recv - self._nr) / dt)
                 self.ul = max(0.0, (net.bytes_sent - self._ns) / dt)
                 self._nr, self._ns, self._nt = net.bytes_recv, net.bytes_sent, now
-            GLib.idle_add(self._notify)
+                GLib.idle_add(self._notify)
 
     def _notify(self) -> bool:
         if self._stop.is_set():

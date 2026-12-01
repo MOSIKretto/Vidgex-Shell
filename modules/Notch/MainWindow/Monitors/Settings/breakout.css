@@ -1,0 +1,22 @@
+#monitor-breakout {
+    background-color: transparent;
+    background-image: none;
+    border: none;
+    padding: 0;
+}
+#monitor-breakout-field {
+    background-color: transparent;
+    background-image: none;
+    border-style: solid;
+    border-color: var(--surface);
+    border-width: 0 0 2px 0;
+    border-radius: 0;
+    padding: 0;
+    box-shadow: none;
+}
+#monitor-breakout-field.bo-dim    { color: var(--outline); }
+#monitor-breakout-field.bo-brick  { color: var(--primary); }
+#monitor-breakout-field.bo-paddle { color: var(--primary); }
+#monitor-breakout-field.bo-ball   { color: var(--primary); }
+#monitor-breakout-field.bo-hit    { color: var(--surface-bright); }
+#monitor-breakout-field.bo-bonus  { color: var(--error); }

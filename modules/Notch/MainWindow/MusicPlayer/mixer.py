@@ -1,10 +1,13 @@
-from gi.repository import Gtk, GLib
+from gi.repository import Gtk, GLib, Pango
+
 
 from fabric.widgets.box import Box
 from fabric.widgets.centerbox import CenterBox
 from fabric.widgets.label import Label
 from fabric.widgets.scale import Scale
 from fabric.widgets.scrolledwindow import ScrolledWindow
+
+from services.list import WheelList
 
 
 _MUTED_CLASS = "muted"
@@ -15,15 +18,17 @@ _INV_ANIM_STEPS = 1.0 / _ANIM_STEPS
 _CLICK_STEPS = 20
 _CLICK_MS = 14
 _MAX_DEVICE_CHARS = 22
-_MAX_LIST_CHARS = 28
+
 
 _SLOT_HEIGHT = 56
 _SLOTS_VISIBLE = 2
 _SCROLL_HEIGHT = _SLOT_HEIGHT * _SLOTS_VISIBLE + 4
 
 
+
 def _ease_out_cubic(t: float) -> float:
     return 1.0 - (1.0 - t) ** 3
+
 
 
 def _val_from_x(scale: Gtk.Widget, x: float) -> float:
@@ -31,19 +36,17 @@ def _val_from_x(scale: Gtk.Widget, x: float) -> float:
     return max(0.0, min(1.0, x / w)) if w > 0 else 0.0
 
 
-def _truncate(name: str, n: int = _MAX_DEVICE_CHARS) -> str:
-    if not name:
-        return "Unknown"
-    return name if len(name) <= n else name[: n - 1] + "…"
-
 
 # ───────────── Работа с громкостью напрямую через Cvc ─────────────
 # У Fabric-овского AudioStream.volume геттер вызывает
 # Cvc.MixerStream.get_volume(), которого в некоторых сборках нет,
 # поэтому читаем GObject-свойства и пишем через set_volume/push_volume.
 
+
+
 def _norm(stream) -> float:
     return stream._control.get_vol_max_norm()
+
 
 
 def get_vol(stream) -> float:
@@ -52,6 +55,7 @@ def get_vol(stream) -> float:
         return stream.stream.get_property("volume") / _norm(stream) * 100.0
     except Exception:
         return 0.0
+
 
 
 def set_vol(stream, pct: float) -> None:
@@ -64,6 +68,7 @@ def set_vol(stream, pct: float) -> None:
         print(f"[Mixer] set_vol error: {e}")
 
 
+
 def get_muted(stream) -> bool:
     try:
         return bool(stream.stream.get_property("is-muted"))
@@ -71,76 +76,56 @@ def get_muted(stream) -> bool:
         return False
 
 
+
 def _make_ctrl_btn(label_text: str) -> Gtk.Button:
     btn = Gtk.Button()
     btn.set_name("mixer-ctrl-btn")
     btn.set_relief(Gtk.ReliefStyle.NONE)
+    btn.set_can_focus(False)
     btn.set_hexpand(True)
     btn.set_vexpand(False)
 
     lbl = Gtk.Label(label=label_text)
-    lbl.set_ellipsize(3)
+    lbl.set_ellipsize(Pango.EllipsizeMode.END)
     lbl.set_xalign(0.5)
+    lbl.set_width_chars(1)
+    lbl.set_max_width_chars(1)
+    lbl.set_hexpand(True)
     btn.add(lbl)
     return btn
 
 
-class DeviceDropdown(Gtk.Box):
-    def __init__(self, audio, is_input: bool):
-        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=0)
-        self.set_name("device-dropdown-wrap")
-        self.set_hexpand(True)
-        self.set_vexpand(False)
 
+class DeviceDropdown(WheelList):
+    """Выбор аудиоустройства: WheelList плюс аудио-часть.
+    Здесь только то, что относится к устройствам: откуда брать список,
+    какое устройство сейчас по умолчанию, как переключать и когда обновляться."""
+
+    def __init__(self, audio, is_input: bool):
+        super().__init__(
+            items=lambda: self._devices(),
+            current=lambda: self._default_device(),
+            on_select=lambda dev: self._switch(dev),
+            text=self._desc,
+            key=lambda d: getattr(d, "name", None) or id(d),
+            empty_text="No device",
+            empty_tooltip="No device found",
+            max_chars=_MAX_DEVICE_CHARS,
+            name="device-dropdown-wrap",
+            button_name="mixer-ctrl-btn",
+            label_name="device-dropdown-label",
+            layer_name="device-wheel",
+        )
         self._audio = audio
         self._is_input = is_input
-        self._open = False
-        self._header_ref = None
         self._init_retries = 0
         self._audio_sig_ids = []
 
-        self._btn = Gtk.Button()
-        self._btn.set_name("mixer-ctrl-btn")
-        self._btn.set_relief(Gtk.ReliefStyle.NONE)
-        self._btn.set_hexpand(True)
-        self._btn.set_vexpand(False)
-
-        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
-        row.set_halign(Gtk.Align.FILL)
-
-        self._dev_lbl = Gtk.Label(label="…")
-        self._dev_lbl.set_name("device-dropdown-label")
-        self._dev_lbl.set_ellipsize(3)
-        self._dev_lbl.set_xalign(0.0)
-        self._dev_lbl.set_hexpand(True)
-
-        self._arrow = Gtk.Label(label="▾")
-        self._arrow.set_name("device-dropdown-arrow")
-        self._arrow.set_xalign(1.0)
-
-        row.pack_start(self._dev_lbl, True, True, 0)
-        row.pack_start(self._arrow, False, False, 0)
-        self._btn.add(row)
-
-        self._btn.connect("clicked", self._on_clicked)
-
-        self.pack_start(self._btn, True, True, 0)
-
-        self._rev = Gtk.Revealer()
-        self._rev.set_name("device-revealer")
-        self._rev.set_transition_type(Gtk.RevealerTransitionType.SLIDE_DOWN)
-        self._rev.set_transition_duration(180)
-        self._rev.set_halign(Gtk.Align.START)
-        self._rev.set_valign(Gtk.Align.START)
-        self._rev.set_hexpand(False)
-        self._rev.set_reveal_child(False)
-
         self._bind_audio_signals()
-
-        # Попытка быстрого обновления при запуске
-        self.refresh_label()
+        self.refresh()
         GLib.timeout_add(100, self._deferred_refresh)
-        self.show_all()
+
+    # ───────────── аудио ─────────────
 
     def _bind_audio_signals(self):
         if not self._audio:
@@ -149,29 +134,22 @@ class DeviceDropdown(Gtk.Box):
             ("speaker-changed", "speakers-changed") if not self._is_input
             else ("microphone-changed", "microphones-changed")
         ) + ("changed",)
-
         for sig in signals:
             try:
                 sig_id = self._audio.connect(
-                    sig, lambda *_: GLib.idle_add(self.refresh_label)
+                    sig, lambda *_: GLib.idle_add(self.refresh)
                 )
                 self._audio_sig_ids.append(sig_id)
             except Exception:
                 pass
 
-    def register_revealer(self, overlay: Gtk.Overlay, header_box: Gtk.Box):
-        self._header_ref = header_box
-        overlay.add_overlay(self._rev)
-        overlay.set_overlay_pass_through(self._rev, False)
-
     def _deferred_refresh(self):
-        # Если устройство ещё не загружено, продолжаем опрос
-        dev = self._default_device()
-        if dev is None and not self._devices():
+        # аудио-сервис может подняться позже окна: ждём устройства
+        if self._default_device() is None and not self._devices():
             self._init_retries += 1
-            if self._init_retries < 50:  # до ~5 секунд
+            if self._init_retries < 50:
                 return True
-        self.refresh_label()
+        self.refresh()
         return False
 
     def _devices(self):
@@ -193,136 +171,13 @@ class DeviceDropdown(Gtk.Box):
         except Exception:
             return None
 
-    def refresh_label(self):
-        dev = self._default_device()
-        if dev is not None:
-            name = (
-                getattr(dev, "description", None)
-                or getattr(dev, "name", None)
-                or "Unknown"
-            )
-            self._dev_lbl.set_label(_truncate(name, _MAX_DEVICE_CHARS))
-            self._btn.set_tooltip_text(name)
-        else:
-            devs = self._devices()
-            if devs:
-                name = (
-                    getattr(devs[0], "description", None)
-                    or getattr(devs[0], "name", None)
-                    or "Unknown"
-                )
-                self._dev_lbl.set_label(_truncate(name, _MAX_DEVICE_CHARS))
-                self._btn.set_tooltip_text(name)
-            else:
-                self._dev_lbl.set_label("No device")
-                self._btn.set_tooltip_text("No device found")
-        return False
-
-    def _on_clicked(self, _w):
-        if self._open:
-            self._collapse()
-        else:
-            self._expand()
-
-    def _expand(self):
-        self._build_list()
-        self._open = True
-        self._rev.set_reveal_child(True)
-        self._arrow.set_label("▴")
-        self._btn.get_style_context().add_class("open")
-
-    def _collapse(self):
-        self._open = False
-        self._rev.set_reveal_child(False)
-        self._arrow.set_label("▾")
-        self._btn.get_style_context().remove_class("open")
-
-    def _build_list(self):
-        old = self._rev.get_child()
-        if old:
-            self._rev.remove(old)
-            old.destroy()
-
-        btn_w = self._btn.get_allocated_width()
-        header_h = (
-            self._header_ref.get_allocated_height()
-            if self._header_ref else 0
+    @staticmethod
+    def _desc(dev) -> str:
+        return (
+            getattr(dev, "description", None)
+            or getattr(dev, "name", None)
+            or "Unknown"
         )
-        self._rev.set_margin_top(header_h)
-
-        devices = self._devices()
-        cur = self._default_device()
-        cur_name = getattr(cur, "name", None) if cur else None
-
-        container = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
-        container.set_name("device-list-container")
-        if btn_w > 10:
-            container.set_size_request(btn_w, -1)
-
-        sep = Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL)
-        sep.set_name("device-list-separator")
-        container.pack_start(sep, False, False, 0)
-
-        if not devices:
-            lbl = Gtk.Label(label="No devices found")
-            lbl.set_name("device-list-empty")
-            lbl.set_xalign(0.5)
-            container.pack_start(lbl, False, False, 8)
-        else:
-            for dev in devices:
-                desc = (
-                    getattr(dev, "description", None)
-                    or getattr(dev, "name", None)
-                    or "?"
-                )
-                dev_name = getattr(dev, "name", None)
-                active = bool(cur_name and dev_name and dev_name == cur_name)
-
-                item_btn = Gtk.Button()
-                item_btn.set_name(
-                    "device-list-item-active" if active
-                    else "device-list-item"
-                )
-                item_btn.set_relief(Gtk.ReliefStyle.NONE)
-                item_btn.set_hexpand(False)
-
-                inner = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-
-                dot = Gtk.Label(label="▶" if active else "")
-                dot.set_name("device-list-dot")
-                dot.set_size_request(14, -1)
-                dot.set_xalign(0.5)
-
-                name_lbl = Gtk.Label(label=_truncate(desc, _MAX_LIST_CHARS))
-                name_lbl.set_name("device-list-name")
-                name_lbl.set_xalign(0.0)
-                name_lbl.set_ellipsize(3)
-                name_lbl.set_hexpand(True)
-                name_lbl.set_tooltip_text(desc)
-
-                inner.pack_start(dot, False, False, 0)
-                inner.pack_start(name_lbl, True, True, 0)
-                item_btn.add(inner)
-
-                item_btn.connect("clicked", lambda _b, d=dev: self._select(d))
-                container.pack_start(item_btn, False, False, 0)
-
-        container.show_all()
-
-        scroll = Gtk.ScrolledWindow()
-        scroll.set_name("device-list-scroll")
-        scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.NEVER)
-        scroll.set_hexpand(False)
-        scroll.set_vexpand(False)
-        if btn_w > 10:
-            scroll.set_size_request(btn_w, -1)
-        scroll.add(container)
-        scroll.show_all()
-        self._rev.add(scroll)
-
-    def _select(self, device):
-        self._collapse()
-        self._switch(device)
 
     def _switch(self, device):
         try:
@@ -335,23 +190,19 @@ class DeviceDropdown(Gtk.Box):
                 ctrl.set_default_sink(stream)
         except Exception as e:
             print(f"[DeviceDropdown] switch error: {e}")
-        GLib.timeout_add(150, self.refresh_label)
+        GLib.timeout_add(150, self.refresh)
 
     def cleanup(self):
-        self._collapse()
+        super().cleanup()
         if self._audio:
             for sig_id in self._audio_sig_ids:
                 try:
                     self._audio.disconnect(sig_id)
                 except Exception:
                     pass
-        self._audio_sig_ids.clear()
+            self._audio_sig_ids.clear()
+            self._audio = None
 
-        old = self._rev.get_child()
-        if old:
-            self._rev.remove(old)
-            old.destroy()
-        self._audio = None
 
 
 class MixerSlider(Scale):
@@ -379,6 +230,8 @@ class MixerSlider(Scale):
 
         self.set_draw_value(False)
         self.set_size_request(100, 20)
+        # слайдер не берёт фокус и не управляется с клавиатуры
+        self.set_can_focus(False)
         vol = get_vol(stream)
         self.set_value(vol * 0.01)
         self.set_tooltip_text(f"{int(vol + 0.5)}%")
@@ -432,7 +285,7 @@ class MixerSlider(Scale):
     def _cancel_canim(self):
         if self._canim_id:
             GLib.source_remove(self._canim_id)
-            self._canim_id = None
+        self._canim_id = None
 
     def sync(self, stream, pct_str):
         if self._canim_id or self._pressed:
@@ -456,11 +309,12 @@ class MixerSlider(Scale):
         vol = self.value * 100.0
         if abs(get_vol(self.stream) - vol) > 0.5:
             set_vol(self.stream, vol)
-            self.set_tooltip_text(f"{int(vol + 0.5)}%")
+        self.set_tooltip_text(f"{int(vol + 0.5)}%")
 
     def cleanup(self):
         self._cancel_canim()
         self.stream = None
+
 
 
 class MixerSlot(Box):
@@ -518,6 +372,7 @@ class MixerSlot(Box):
         self.stream = None
 
 
+
 class MixerSection(Box):
     _size_group: Gtk.SizeGroup = None
 
@@ -565,10 +420,7 @@ class MixerSection(Box):
         if self._device_btn:
             self._header.pack_start(self._device_btn, True, True, 0)
         else:
-            fb = Gtk.Button(label="No device")
-            fb.set_name("mixer-ctrl-btn")
-            fb.set_relief(Gtk.ReliefStyle.NONE)
-            fb.set_hexpand(True)
+            fb = _make_ctrl_btn("No device")
             fb.set_sensitive(False)
             self._header.pack_start(fb, True, True, 0)
 
@@ -592,6 +444,7 @@ class MixerSection(Box):
         )
         self._scroll.set_propagate_natural_height(False)
         self._scroll.set_size_request(-1, _SCROLL_HEIGHT)
+        self._scroll.set_can_focus(False)
 
         base = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
         base.set_hexpand(True)
@@ -605,7 +458,7 @@ class MixerSection(Box):
         self._overlay.add(base)
 
         if self._device_btn:
-            self._device_btn.register_revealer(self._overlay, self._header)
+            self._device_btn.attach(self._overlay)
 
         self.pack_start(self._overlay, False, False, 0)
         self.show_all()

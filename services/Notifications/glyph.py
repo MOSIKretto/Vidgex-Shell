@@ -1,8 +1,11 @@
-import json
+import math
 import os
+import queue
 import random
+import threading
 import time
 
+import cairo
 import gi
 gi.require_version("Cvc", "1.0")
 gi.require_version("Gtk", "3.0")
@@ -10,170 +13,150 @@ gi.require_version("Gst", "1.0")
 from gi.repository import Cvc, GLib, Gst, Gtk
 
 from fabric.widgets.box import Box
-from fabric.widgets.label import Label
-from fabric.widgets.revealer import Revealer
 
-
-_TICKS = 35
-_TICK_MS = 40
-_DUCK_RATIO = 0.20
-_FADE_MS = 16
-_STEPS = 20
-
-_TOL_RATIO = 0.01        # допуск на округление PipeWire (1% от максимума)
-_GRACE_S = 0.5           # игнорировать эхо собственных записей
-_PENDING_TTL_S = 30      # сколько ждать вернувшийся поток приложения
-_MAX_PLAY_S = 20         # страховка, если EOS не придёт
-
+_DUCK_RATIO, _TOL_RATIO = 0.20, 0.01
+_FADE_MS, _FADE_S = 30, 0.32
+_WARMUP_S, _MAX_PLAY_S = 2, 20
+_SINK_BUFFER_US, _SINK_LATENCY_US = 100_000, 20_000
 _IDLE, _DUCK, _PLAY, _UNDUCK = range(4)
 
 _APP_ID = "fabric.glyph.sound"
 _STREAM_NAME = "fabric-glyph-sound"
-
-_STREAM_PROPS_DESC = (
-    f"props,application.id=(string){_APP_ID},"
-    f"application.name=(string){_STREAM_NAME},"
-    f"media.name=(string){_STREAM_NAME}"
-)
-
-_SOUND_PATH = os.path.join(
-    os.path.dirname(os.path.abspath(__file__)), "Glyph", "glyph.wav"
-)
+_STREAM_PROPS_DESC = (f"props,application.id=(string){_APP_ID},application.name=(string){_STREAM_NAME},"
+                      f"media.name=(string){_STREAM_NAME}")
+_SOUND_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "Glyph", "glyph.wav")
 _SOUND_URI = GLib.filename_to_uri(_SOUND_PATH, None)
 
-_STATE_FILE = os.path.join(
-    GLib.get_user_cache_dir(), "vidgex-shell", "glyph_duck.json"
-)
-
-
-def _ease(t: float) -> float:
-    return 1.0 - (1.0 - t) ** 3
+_DURATION_MS, _BEAT_MS = 1400, 110
+_ATTACK_S, _RELEASE_S, _REVEAL_TAU_S = 0.04, 0.12, 0.07
+_PROFILE = (0.55, 0.80, 1.00, 0.80, 0.55)
+_BAR_T, _GAP, _MAX_L, _MIN_L = 4.0, 3.0, 30.0, 4.0
+_PITCH = _BAR_T + _GAP
+_TOTAL_T = len(_PROFILE) * _BAR_T + (len(_PROFILE) - 1) * _GAP
+_SPAN = _MAX_L - _MIN_L
+_ALPHA_K = 0.45 / _SPAN
+_ZERO = [_MIN_L] * len(_PROFILE)
 
 
 def _vol(stream) -> int:
-    """Сырая громкость потока (get_volume() в этой сборке Cvc отсутствует)."""
     try:
         return int(stream.get_property("volume"))
     except Exception:
         return 0
 
 
-def _mk(text: str) -> str:
-    return f'<span font_family="monospace" weight="bold">{GLib.markup_escape_text(text)}</span>'
+class _Player:
+    def __init__(self, on_end) -> None:
+        self._on_end = on_end
+        self._q = queue.SimpleQueue()
+        self._pb = None
+        self.ok = None
+        self._thread = threading.Thread(target=self._run, name="glyph-audio", daemon=True)
+        self._thread.start()
 
+    def send(self, cmd: str, gen: int = 0) -> None:
+        self._q.put((cmd, gen))
 
-_BASE = _mk("███\n███")
-_TIERS = (
-    tuple(_mk(t) for t in ("▓▓▓\n▓▓▓", "▓█▓\n█▓█")),
-    tuple(_mk(t) for t in ("▒▒▒\n▒▒▒", "▀▄▀\n▄▀▄")),
-    tuple(_mk(t) for t in ("░░░\n░░░", "▚▞▚\n▞▚▞", "▞▚▞\n▚▞▚")),
-)
+    def close(self) -> None:
+        self.send("stop")
+        self.send("quit")
+        self._thread.join(timeout=0.5)
+
+    def _run(self) -> None:
+        try:
+            Gst.init(None)
+            pb = Gst.ElementFactory.make("playbin", None)
+            sink = Gst.ElementFactory.make("pulsesink", None)
+            if pb is None or sink is None:
+                raise RuntimeError("playbin/pulsesink недоступны")
+            props, _ = Gst.Structure.from_string(_STREAM_PROPS_DESC)
+            for key, val in (("stream-properties", props), ("client-name", _STREAM_NAME),
+                             ("buffer-time", _SINK_BUFFER_US), ("latency-time", _SINK_LATENCY_US)):
+                sink.set_property(key, val)
+            pb.set_property("audio-sink", sink)
+            pb.set_property("flags", 0x02)
+            pb.set_property("uri", _SOUND_URI)
+            self._pb = pb
+            self.ok = True
+        except Exception as e:
+            self.ok = False
+            print(f"[GlyphSound] плеер недоступен: {e}")
+        while True:
+            cmd, gen = self._q.get()
+            if cmd == "quit":
+                break
+            try:
+                if cmd == "play":
+                    self._play(gen)
+                elif self.ok:
+                    self._pb.set_state(Gst.State.PAUSED if cmd == "prepare" else Gst.State.NULL)
+            except Exception as e:
+                print(f"[GlyphSound] GStreamer: {e}")
+                if cmd == "play":
+                    GLib.idle_add(self._on_end, gen)
+        if self.ok:
+            self._pb.set_state(Gst.State.NULL)
+
+    def _play(self, gen: int) -> None:
+        pb = self._pb
+        if self.ok and pb.set_state(Gst.State.PLAYING) != Gst.StateChangeReturn.FAILURE:
+            bus = pb.get_bus()
+            deadline = time.monotonic() + _MAX_PLAY_S
+            while self._q.empty() and time.monotonic() < deadline:
+                msg = bus.timed_pop_filtered(100 * Gst.MSECOND, Gst.MessageType.EOS | Gst.MessageType.ERROR)
+                if msg is not None:
+                    if msg.type == Gst.MessageType.ERROR:
+                        print(f"[GlyphSound] GStreamer: {msg.parse_error()[0].message}")
+                    break
+        GLib.idle_add(self._on_end, gen)
+        if self.ok:
+            pb.set_state(Gst.State.NULL)
 
 
 class GlyphSound:
-    __slots__ = (
-        "_closed", "_state", "_step", "_tid", "_wait", "_ready", "_recover",
-        "_wd", "_duck_vol", "_tol",
-        "_sigs", "_saved", "_fade", "_pending", "_written",
-        "_control", "_playbin", "_bus", "_props",
-    )
-
     def __init__(self) -> None:
-        self._closed = False
-        self._state = _IDLE
-        self._step = 0
-        self._tid: int | None = None
-        self._wd: int | None = None
-        self._wait = False
-        self._ready = False
-        self._recover = False
-        self._duck_vol = 0
-        self._tol = 8
-        self._sigs: dict[int, tuple[Cvc.MixerStream, int]] = {}
-        self._saved: dict[int, int] = {}
-        self._fade: dict[int, tuple[int, int]] = {}
-        # ключ приложения -> (исходная громкость, дедлайн по monotonic)
-        self._pending: dict[str, tuple[int, float]] = {}
-        # sid -> время нашей последней записи громкости
-        self._written: dict[int, float] = {}
-        self._control: Cvc.MixerControl | None = None
-        self._playbin = None
-        self._bus = None
-        self._props = None
+        self._closed = self._failed = self._ready = self._wait = False
+        self._state, self._t0, self._tid, self._gen = _IDLE, 0.0, None, 0
+        self._duck_vol = self._tol = 0
+        self._control = None
+        self._saved, self._fade = {}, {}
+        self._player = _Player(self._on_play_end) if os.path.exists(_SOUND_PATH) else None
+        if self._player:
+            GLib.timeout_add_seconds(_WARMUP_S, self._open)
 
-        # Если прошлый запуск умер во время приглушения, вернём громкость.
-        if os.path.exists(_STATE_FILE):
-            self._recover = True
-            GLib.idle_add(self._start_recover)
-
-    # ───────────────────────── инициализация ─────────────────────────
-    def _open(self) -> None:
-        Gst.init(None)
-        self._props, _ = Gst.Structure.from_string(_STREAM_PROPS_DESC)
-
-        self._control = Cvc.MixerControl(name=_STREAM_NAME)
-        self._control.connect("stream-added", self._on_stream_added)
-        self._control.connect("stream-removed", self._on_stream_removed)
-        self._control.connect("state-changed", self._on_state)
-
-        self._playbin = Gst.ElementFactory.make("playbin", None)
-        self._playbin.set_property("flags", 0x02)
-        self._playbin.set_property("uri", _SOUND_URI)
-        self._playbin.connect("element-setup", self._on_element_setup)
-        self._bus = self._playbin.get_bus()
-        self._bus.add_signal_watch()
-        self._bus.connect("message::eos", self._stop)
-        self._bus.connect("message::error", self._stop)
-
-        self._control.open()
-
-    def _start_recover(self) -> bool:
-        if self._closed:
-            return False
-        if self._control is None:
-            self._open()
-        elif self._ready and self._recover:
-            self._recover_now()
+    def _open(self) -> bool:
+        if self._control is None and not (self._failed or self._closed):
+            try:
+                control = Cvc.MixerControl(name=_STREAM_NAME)
+            except Exception as e:
+                self._failed = True
+                print(f"[GlyphSound] Cvc недоступен: {e}")
+                return False
+            control.connect("stream-added", self._on_stream_added)
+            control.connect("stream-removed", self._on_stream_removed)
+            control.connect("state-changed", self._on_state)
+            self._control = control
+            control.open()
         return False
 
-    def _calc_levels(self) -> None:
+    def _on_state(self, _control, state) -> None:
+        if self._closed or self._ready or state != Cvc.MixerControlState.READY:
+            return
+        self._ready = True
         norm = self._control.get_vol_max_norm()
         self._duck_vol = int(norm * _DUCK_RATIO)
         self._tol = max(8, int(norm * _TOL_RATIO))
-
-    def _on_state(self, _control, state) -> None:
-        if state != Cvc.MixerControlState.READY:
-            return
-        self._ready = True
-        self._calc_levels()
-        if self._recover:
-            # ВАЖНО: до _begin, иначе 20% запишутся как исходные
-            self._recover_now()
         if self._wait:
             self._begin()
 
-    def _on_element_setup(self, _playbin, element) -> None:
-        if element.find_property("stream-properties") is not None:
-            element.set_property("stream-properties", self._props)
-        if element.find_property("client-name") is not None:
-            element.set_property("client-name", _STREAM_NAME)
-
-    # ───────────────────────── хелперы ─────────────────────────
     @staticmethod
-    def _is_own(stream) -> bool:
-        return _APP_ID == stream.get_application_id() or _STREAM_NAME in (
-            stream.get_name(), stream.get_description()
-        )
+    def _foreign(stream) -> bool:
+        own = _APP_ID == stream.get_application_id() or _STREAM_NAME in (stream.get_name(), stream.get_description())
+        return isinstance(stream, Cvc.MixerSinkInput) and not own
 
-    @staticmethod
-    def _key(stream) -> str | None:
-        return stream.get_application_id() or stream.get_name() or None
-
-    def _set(self, stream, vol: int) -> None:
+    def _set(self, stream, vol) -> None:
         vol = max(0, int(vol))
         if _vol(stream) != vol:
-            # метка ставится ДО записи: notify::volume приходит синхронно
-            self._written[stream.get_id()] = time.monotonic()
             stream.set_volume(vol)
             stream.push_volume()
 
@@ -182,371 +165,229 @@ class GlyphSound:
             GLib.source_remove(self._tid)
             self._tid = None
 
-    def _arm_watchdog(self) -> None:
-        self._disarm_watchdog()
-        self._wd = GLib.timeout_add_seconds(_MAX_PLAY_S, self._on_watchdog)
-
-    def _disarm_watchdog(self) -> None:
-        if self._wd is not None:
-            GLib.source_remove(self._wd)
-            self._wd = None
-
-    def _on_watchdog(self) -> bool:
-        self._wd = None
-        if self._state == _PLAY:
-            self._playbin.set_state(Gst.State.NULL)
-            self._unduck()
-        return False
-
     def _start_fade(self, state: int) -> None:
         self._state = state
-        self._step = 0
+        self._t0 = time.monotonic()
         self._tid = GLib.timeout_add(_FADE_MS, self._tick)
 
-    # ───────────────────────── сохранение на диск ─────────────────────────
-    def _persist(self) -> None:
-        """Пишем исходные громкости на диск, пока они не возвращены."""
-        now = time.monotonic()
-        data: dict[str, int] = {}
-        for sid, saved in self._saved.items():
-            entry = self._sigs.get(sid)
-            key = self._key(entry[0]) if entry else None
-            if key:
-                data[key] = max(saved, data.get(key, 0))
-        for key, (saved, deadline) in self._pending.items():
-            if deadline > now:
-                data[key] = max(saved, data.get(key, 0))
-        try:
-            if data:
-                os.makedirs(os.path.dirname(_STATE_FILE), exist_ok=True)
-                tmp = _STATE_FILE + ".tmp"
-                with open(tmp, "w") as f:
-                    json.dump(data, f)
-                os.replace(tmp, _STATE_FILE)
-            elif os.path.exists(_STATE_FILE):
-                os.remove(_STATE_FILE)
-        except OSError:
-            pass
-
-    @staticmethod
-    def _load_state() -> dict[str, int]:
-        try:
-            with open(_STATE_FILE) as f:
-                raw = json.load(f)
-            return {str(k): int(v) for k, v in raw.items()}
-        except (OSError, ValueError, AttributeError, TypeError):
-            return {}
-
-    def _recover_now(self) -> None:
-        self._recover = False
-        data = self._load_state()
-        matched: set[str] = set()
-        for stream in self._control.get_sink_inputs():
-            if not isinstance(stream, Cvc.MixerSinkInput) or self._is_own(stream):
-                continue
-            key = self._key(stream)
-            if key in data:
-                matched.add(key)
-                self._restore(stream, data[key])
-
-        # приложения, которых пока нет (например, плеер ещё не запущен)
-        deadline = time.monotonic() + _PENDING_TTL_S
-        for key, saved in data.items():
-            if key not in matched:
-                self._pending[key] = (saved, deadline)
-        if self._pending:
-            GLib.timeout_add_seconds(_PENDING_TTL_S + 1, self._expire_pending)
-        self._persist()  # удалит файл, если ждать нечего
-
-    def _expire_pending(self) -> bool:
-        if self._closed:
-            return False
-        now = time.monotonic()
-        self._pending = {k: v for k, v in self._pending.items() if v[1] > now}
-        self._persist()
-        return False
-
-    # ───────────────────────── восстановление потока ─────────────────────────
-    def _restore(self, stream, saved: int) -> None:
-        if _vol(stream) < saved - self._tol:
-            self._set(stream, saved)
-            if self._state == _IDLE:
-                # звуковой сервер мог после нас применить свою запомненную громкость
-                GLib.timeout_add(400, self._recheck, stream, saved)
-
-    def _recheck(self, stream, saved: int) -> bool:
-        try:
-            if (
-                not self._closed
-                and self._state == _IDLE
-                and _vol(stream) < saved - self._tol
-            ):
-                self._set(stream, saved)
-        except Exception:
-            pass
-        return False
-
-    # ───────────────────────── приглушение ─────────────────────────
-    def _register(self, stream, immediate: bool) -> None:
-        if not isinstance(stream, Cvc.MixerSinkInput) or self._is_own(stream):
-            return
-        sid = stream.get_id()
-        if sid not in self._sigs:
-            self._sigs[sid] = (stream, stream.connect("notify::volume", self._on_volume))
-
+    def _register(self, stream) -> None:
         cur = _vol(stream)
-        if cur <= self._duck_vol + self._tol:
-            return  # уже тихий (или уже приглушён нами)
-        self._saved.setdefault(sid, cur)
-        if immediate:
-            self._set(stream, self._duck_vol)
-        else:
-            self._fade[sid] = (cur, self._duck_vol)
+        if self._foreign(stream) and cur > self._duck_vol + self._tol:
+            sid = stream.get_id()
+            self._saved.setdefault(sid, (stream, cur))
+            self._fade[sid] = (stream, cur, self._duck_vol)
 
-    def _on_volume(self, stream, _pspec) -> None:
-        # пока играет звук, приложения не должны «перекрикивать» его
-        if self._state != _PLAY:
-            return
-        sid = stream.get_id()
-        # эхо наших собственных записей (с округлением сервера) пропускаем
-        if time.monotonic() - self._written.get(sid, 0.0) < _GRACE_S:
-            return
-        target, cur = self._duck_vol, _vol(stream)
-        if abs(cur - target) <= self._tol:
-            return
-        if cur > target:
-            # приложение/пользователь поднял громкость: это новая «исходная»
-            self._saved[sid] = cur
+    def _apply_now(self) -> None:
+        for stream, _a, target in self._fade.values():
             self._set(stream, target)
-            self._persist()
-        elif sid in self._saved:
-            self._saved[sid] = cur
-            self._persist()
+        self._fade.clear()
 
     def _on_stream_added(self, _control, sid: int) -> None:
-        if not self._pending and self._state not in (_DUCK, _PLAY):
-            return
-        stream = self._control.lookup_stream_id(sid)
-        if stream is None:
-            return
-
-        entry = self._pending.pop(self._key(stream), None)
-        if entry is not None:
-            saved, deadline = entry
-            if deadline > time.monotonic():
-                # восстанавливаем ДО регистрации, иначе 20% станут «исходными»
-                self._restore(stream, saved)
-
-        if self._state in (_DUCK, _PLAY):
-            self._register(stream, self._state == _PLAY)
-        self._persist()
+        if not self._closed and self._state in (_DUCK, _PLAY):
+            self._register(self._control.lookup_stream_id(sid))
+            if self._state == _PLAY:
+                self._apply_now()
 
     def _on_stream_removed(self, _control, sid: int) -> None:
-        entry = self._sigs.pop(sid, None)
-        saved = self._saved.pop(sid, None)
+        self._saved.pop(sid, None)
         self._fade.pop(sid, None)
-        self._written.pop(sid, None)
-        if entry is None:
-            return
-        stream, handler = entry
-        try:
-            stream.disconnect(handler)
-        except Exception:
-            pass
-        key = self._key(stream)
-        if saved is not None and key:
-            self._pending[key] = (saved, time.monotonic() + _PENDING_TTL_S)
-            GLib.timeout_add_seconds(_PENDING_TTL_S + 1, self._expire_pending)
-            self._persist()
 
     def _tick(self) -> bool:
-        self._step += 1
-        progress = _ease(min(1.0, self._step / _STEPS))
-        for sid, (a, b) in list(self._fade.items()):
-            entry = self._sigs.get(sid)
-            if entry is not None:
-                self._set(entry[0], a + (b - a) * progress)
-        if self._step < _STEPS:
-            return True
-        self._tid = None
-        if self._state == _DUCK:
-            self._play_now()
-        else:
-            self._idle()
-        return False
+        t = min(1.0, (time.monotonic() - self._t0) / _FADE_S)
+        k = 1.0 - (1.0 - t) ** 3
+        for stream, a, b in self._fade.values():
+            self._set(stream, a + (b - a) * k)
+        if t >= 1.0:
+            self._tid = None
+            (self._start_play if self._state == _DUCK else self._idle)()
+        return t < 1.0
 
-    def _play_now(self) -> None:
-        self._cancel()
+    def _start_play(self) -> None:
         self._state = _PLAY
-        self._arm_watchdog()
-        self._playbin.set_state(Gst.State.NULL)
-        if self._playbin.set_state(Gst.State.PLAYING) == Gst.StateChangeReturn.FAILURE:
+        self._gen += 1
+        self._player.send("play", self._gen)
+
+    def _on_play_end(self, gen: int) -> bool:
+        if not self._closed and gen == self._gen and self._state == _PLAY:
             self._unduck()
+        return False
 
     def _unduck(self) -> None:
         self._cancel()
-        self._disarm_watchdog()
-        self._fade.clear()
-        for sid, saved in self._saved.items():
-            entry = self._sigs.get(sid)
-            if entry is None:
-                continue
-            cur = _vol(entry[0])
-            if cur != saved:
-                self._fade[sid] = (cur, saved)
+        self._fade = {sid: (s, _vol(s), v) for sid, (s, v) in self._saved.items() if _vol(s) != v}
         if self._fade:
             self._start_fade(_UNDUCK)
         else:
             self._idle()
 
-    def _idle(self, persist: bool = True) -> None:
+    def _idle(self) -> None:
         self._cancel()
-        self._disarm_watchdog()
         self._state = _IDLE
         self._fade.clear()
         self._saved.clear()
-        self._written.clear()
-        for stream, handler in self._sigs.values():
-            try:
-                stream.disconnect(handler)
-            except Exception:
-                pass
-        self._sigs.clear()
-        if persist:
-            self._persist()
 
     def _begin(self) -> None:
         self._wait = False
-        self._calc_levels()
         playing = self._state == _PLAY
         self._cancel()
         self._fade.clear()
         for stream in self._control.get_sink_inputs():
-            self._register(stream, playing)
-        self._persist()
-        if playing or not self._fade:
-            self._play_now()
-        else:
+            self._register(stream)
+        if playing:
+            self._apply_now()
+        if self._fade:
+            self._player.send("prepare")
             self._start_fade(_DUCK)
-
-    # ───────────────────────── публичный API ─────────────────────────
-    def play(self) -> None:
-        if self._closed:
-            return
-        if not os.path.exists(_SOUND_PATH):
-            return
-        if self._control is None:
-            self._open()
-            self._wait = True
-        elif not self._ready:
-            self._wait = True
         else:
-            self._begin()
+            self._start_play()
 
-    def _stop(self, _bus, _msg) -> None:
-        if self._state == _PLAY:
-            self._playbin.set_state(Gst.State.NULL)
-            self._unduck()
+    def play(self) -> None:
+        if self._closed or self._player is None or self._player.ok is False:
+            return
+        self._open()
+        if self._ready:
+            self._begin()
+        elif self._control is not None:
+            self._wait = True
 
     def close(self) -> None:
         if self._closed:
             return
         self._closed = True
-        self._wait = False
         self._cancel()
-        self._disarm_watchdog()
-        if self._control is None:
-            return
-        # Файл оставляем: если push_volume не успеет уйти при выходе,
-        # громкость вернётся при следующем запуске.
-        self._persist()
-        self._bus.remove_signal_watch()
-        self._playbin.set_state(Gst.State.NULL)
-        for sid, saved in self._saved.items():
-            entry = self._sigs.get(sid)
-            if entry is not None:
-                self._set(entry[0], saved)
-        self._pending.clear()
-        self._idle(persist=False)
-        self._control.close()
+        if self._control is not None:
+            for stream, saved in self._saved.values():
+                self._set(stream, saved)
+            self._control.close()
+        if self._player is not None:
+            self._player.close()
+
+
+class _Equalizer(Gtk.DrawingArea):
+    def __init__(self, name: str, shift: float) -> None:
+        super().__init__()
+        self.set_name(name)
+        self.set_size_request(int(_MAX_L), int(_TOTAL_T))
+        self.set_valign(Gtk.Align.CENTER)
+        self._shift = shift
+        self._len, self._target = list(_ZERO), list(_ZERO)
+        self._rev = 0.0
+        self._tick_id = None
+        self._t0 = self._last = -1.0
+        self._finishing = self._hiding = False
+        self._color = None
+        self.connect("draw", self._on_draw)
+        self.connect("style-updated", lambda _w: setattr(self, "_color", None))
+
+    def start(self) -> None:
+        self._t0 = -1.0
+        self._finishing = self._hiding = False
+        if self._tick_id is None:
+            self._len[:] = self._target[:] = _ZERO
+            self._last = -1.0
+            self._tick_id = self.add_tick_callback(self._on_tick)
+            self.queue_draw()
+
+    def stop(self, reset: bool = False) -> None:
+        if self._tick_id is not None:
+            self.remove_tick_callback(self._tick_id)
+            self._tick_id = None
+        if reset:
+            self._len[:] = self._target[:] = _ZERO
+            self._rev = 0.0
+            self._finishing = self._hiding = False
+            self.queue_draw()
+
+    def _on_tick(self, _widget, clock) -> bool:
+        now = clock.get_frame_time() / 1e6
+        if self._t0 < 0.0:
+            self._t0 = self._next_beat = now
+        dt = 0.0 if self._last < 0.0 else min(now - self._last, 0.1)
+        self._last = now
+        elapsed_ms = (now - self._t0) * 1000.0
+        targets = self._target
+        if not self._finishing:
+            if elapsed_ms >= _DURATION_MS:
+                self._finishing = True
+                targets[:] = _ZERO
+            elif now >= self._next_beat:
+                self._next_beat = now + _BEAT_MS * random.uniform(0.8, 1.2) / 1000.0
+                amp = (1.0 - elapsed_ms / _DURATION_MS) ** 0.7
+                targets[:] = [_MIN_L + _SPAN * amp * p * random.uniform(0.35, 1.0) for p in _PROFILE]
+        ka = 1.0 - math.exp(-dt / _ATTACK_S)
+        kr = 1.0 - math.exp(-dt / _RELEASE_S)
+        lens, moved = self._len, False
+        for i, (cur, tgt) in enumerate(zip(lens, targets)):
+            new = cur + (tgt - cur) * (ka if tgt > cur else kr)
+            moved |= abs(new - cur) > 0.02
+            lens[i] = new
+        if self._finishing and not self._hiding and max(lens) - _MIN_L < 0.3:
+            lens[:] = _ZERO
+            self._hiding = moved = True
+        rev = self._rev
+        goal = 0.0 if self._hiding else 1.0
+        self._rev = new_rev = rev + (goal - rev) * (1.0 - math.exp(-dt / _REVEAL_TAU_S))
+        moved |= abs(new_rev - rev) > 0.001
+        if self._hiding and new_rev < 0.01:
+            self._rev = 0.0
+            self._tick_id = None
+            self.queue_draw()
+            return False
+        if moved:
+            self.queue_draw()
+        return True
+
+    def _on_draw(self, widget, cr) -> bool:
+        rev = self._rev
+        if rev < 0.004:
+            return False
+        if self._color is None:
+            c = widget.get_style_context().get_color(widget.get_state_flags())
+            self._color = (c.red, c.green, c.blue, c.alpha)
+        r, g, b, a = self._color
+        w, h = widget.get_allocated_width(), widget.get_allocated_height()
+        if rev < 0.999:
+            cr.translate(self._shift * (1.0 - rev) * w, 0.0)
+        cr.set_line_width(_BAR_T)
+        cr.set_line_cap(cairo.LINE_CAP_ROUND)
+        base = math.floor((h - _TOTAL_T) / 2.0) + _BAR_T / 2.0
+        for i, length in enumerate(self._len):
+            half = max((length - _BAR_T) * 0.5, 0.01)
+            cr.set_source_rgba(r, g, b, a * rev * (0.55 + _ALPHA_K * (length - _MIN_L)))
+            cr.move_to(w / 2.0 - half, base + i * _PITCH)
+            cr.line_to(w / 2.0 + half, base + i * _PITCH)
+            cr.stroke()
+        return False
 
 
 class SideGlyph(Gtk.Overlay):
     def __init__(self, side: str, **kwargs):
         super().__init__(valign=Gtk.Align.FILL, vexpand=True, **kwargs)
-
         spacer = Box(v_expand=True)
         spacer.set_size_request(45, -1)
         self.add(spacer)
-
         left = side == "left"
-        align = "end" if left else "start"
-
-        self.lbl = Label(name=f"side-glyph-{side}", markup=_BASE, h_align=align, v_align="center")
-        self.lbl.set_justify(Gtk.Justification.CENTER)
-
-        self.revealer = Revealer(
-            transition_type="slide-left" if left else "slide-right",
-            transition_duration=250,
-            h_align=align, v_align="center",
-            child_revealed=False, child=self.lbl,
-        )
-        self.add_overlay(self.revealer)
-
-        self._markup = _BASE
-        self._left = 0
-        self._tid: int | None = None
+        self.eq = _Equalizer(f"side-glyph-{side}", 1.0 if left else -1.0)
+        self.eq.set_halign(Gtk.Align.END if left else Gtk.Align.START)
+        self.add_overlay(self.eq)
+        self.set_overlay_pass_through(self.eq, True)
         self._pending = False
-
         self.connect("map", self._on_map)
         self.connect("unmap", self._on_unmap)
-        self.connect("destroy", lambda _: self._cancel())
+        self.connect("destroy", lambda _w: self.eq.stop())
         self.show_all()
-
-    def _cancel(self) -> None:
-        if self._tid is not None:
-            GLib.source_remove(self._tid)
-            self._tid = None
-
-    def _set_markup(self, markup: str) -> None:
-        if markup != self._markup:
-            self._markup = markup
-            self.lbl.set_markup(markup)
 
     def trigger(self) -> None:
         if self.get_mapped():
-            self._run()
+            self.eq.start()
         else:
             self._pending = True
-
-    def _run(self) -> None:
-        self._cancel()
-        self._set_markup(_BASE)
-        self.revealer.set_reveal_child(True)
-        self._left = _TICKS
-        self._tid = GLib.timeout_add(_TICK_MS, self._tick)
-
-    def _tick(self) -> bool:
-        self._left -= 1
-        if self._left <= 0:
-            self._tid = None
-            self._set_markup(_BASE)
-            self.revealer.set_reveal_child(False)
-            return False
-        ratio = self._left / _TICKS
-        if random.random() < ratio:
-            self._set_markup(random.choice(_TIERS[int(ratio * 3)]))
-        else:
-            self._set_markup(_BASE)
-        return True
 
     def _on_map(self, _w) -> None:
         if self._pending:
             self._pending = False
-            self._run()
+            self.eq.start()
 
     def _on_unmap(self, _w) -> None:
         self._pending = False
-        self._cancel()
-        self._set_markup(_BASE)
-        self.revealer.set_reveal_child(False)
+        self.eq.stop(True)
