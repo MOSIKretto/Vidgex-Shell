@@ -11,7 +11,8 @@ from modules.Notch.MainWindow.Dashboard.buttons import Buttons
 from modules.Notch.MainWindow.Dashboard.controls import ControlSliders
 from modules.Notch.MainWindow.Dashboard.systemtray import SystemTray
 from modules.Notch.MainWindow.Dashboard.metrics import Metrics
-from modules.Notch.MainWindow.Dashboard.notificationHistory import NotificationHistory
+
+from modules.Notch.MainWindow.Dashboard.Board.notificationHistory import NotificationHistory
 
 
 class Dashboard(Box):

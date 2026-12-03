@@ -17,8 +17,8 @@ from services.widgets.timer import TimerSplitButton, _cancel, _dis, _content
 
 from modules.Notch.MainWindow.Dashboard.Buttons.caffeine import Caffeine
 from modules.Notch.MainWindow.Dashboard.Buttons.workTime import WorkTime
-from modules.Notch.MainWindow.Dashboard.Buttons.network import NetworkConnections
-from modules.Notch.MainWindow.Dashboard.Buttons.bluetooth import BluetoothConnections
+from modules.Notch.MainWindow.Dashboard.Board.network import NetworkConnections
+from modules.Notch.MainWindow.Dashboard.Board.bluetooth import BluetoothConnections
 
 
 def _pids(name: str) -> list[int]:

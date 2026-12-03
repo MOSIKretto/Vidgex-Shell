@@ -71,10 +71,7 @@ battery_charging: str = "&#xff18;"
 # ══════════════════════════════════════════════════════════════════════════════
 #  APPLETS / CONNECTIVITY
 # ══════════════════════════════════════════════════════════════════════════════
-wifi_0: str = "&#xeba3;"
-wifi_1: str = "&#xeba4;"
-wifi_2: str = "&#xeba5;"
-wifi_3: str = "&#xeb52;"
+wifi_on: str = "&#xeb52;"
 wifi_off: str = "&#xecfa;"
 world: str = "&#xeb54;"
 world_off: str = "&#xf1ca;"

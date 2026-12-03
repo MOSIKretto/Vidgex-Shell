@@ -16,12 +16,12 @@ import services.Icons.icons as icons
 from services.Demons.Notifications.notificationServer import NotificationServer
 
 
-from modules.Notch.MainWindow.Dashboard.NotificationHistory.historyEntry import (
+from modules.Notch.MainWindow.Dashboard.Board.NotificationHistory.historyEntry import (
     ANIM_MS,
     HistoricalNotification,
     HistoryEntry,
 )
-from modules.Notch.MainWindow.Dashboard.NotificationHistory.historyStorage import (
+from modules.Notch.MainWindow.Dashboard.Board.NotificationHistory.historyStorage import (
     MAX_NOTIFICATION_HISTORY,
     cleanup_orphan_images,
     clear_all_notification_images,
@@ -30,7 +30,7 @@ from modules.Notch.MainWindow.Dashboard.NotificationHistory.historyStorage impor
     save_history,
     submit_io_task,
 )
-from modules.Notch.MainWindow.Dashboard.NotificationHistory.notificationGroup import (
+from modules.Notch.MainWindow.Dashboard.Board.NotificationHistory.notificationGroup import (
     CardSlide,
     NotificationGroup,
     SwipeGesture,

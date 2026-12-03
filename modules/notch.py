@@ -25,20 +25,33 @@ class Notch(WaylandWindow):
         super().__init__(anchor="top", margin="-36px 0px 0px 0px", monitor=0)
 
         self._cw: str | None = None
-        self._last_win = None
         self._osd_timer = None
-        self._conn = get_hyprland_connection()
 
         self._build()
 
+        conn = get_hyprland_connection()
+        ask = lambda cmd: json.loads(conn.send_command(cmd).reply)
+        sync = lambda *_: (
+            (w := ask("j/activewindow")),
+            (cls := w.get("class") or w.get("initialClass") or ""),
+            self.ws_lbl.set_label(f"Workspace {ask('j/activeworkspace')['id']}"),
+            self.win_ic.set_visible(bool(cls)),
+            self.awc.set_spacing(8 if cls else 0),
+            cls and (
+                self.win_ic.set_from_pixbuf(px)
+                if (px := resolve_app_pixbuf(cls, 20))
+                else self.win_ic.set_from_icon_name("application-x-executable-symbolic", 20)
+            )
+        )
         for ev in ("workspace", "activewindow", "closewindow", "focusedmon"):
-            self._conn.connect(f"event::{ev}", self._refresh)
+            conn.connect(f"event::{ev}", sync)
+
         self.compact.connect(
             "button-press-event", lambda *_: self.toggle_notch() or True
         )
 
         self.show_all()
-        self._refresh()
+        sync()
 
     def _build(self) -> None:
         self.win_ic = Image(
@@ -157,7 +170,6 @@ class Notch(WaylandWindow):
         self.stack.remove_style_class("open")
         self._cw = None
         self.stack.set_visible_child(self.compact)
-        self._refresh()
 
     def open_notification(self) -> None:
         self._open_panel()
@@ -190,32 +202,3 @@ class Notch(WaylandWindow):
     def close_notch(self) -> None:
         self.keyboard_mode = "none"
         self._close_panel()
-
-    # активное окно
-    def _refresh(self, *_) -> None:
-        if self._cw:
-            return
-        try:
-            ws = json.loads(self._conn.send_command("j/activeworkspace").reply)["id"]
-            win = json.loads(self._conn.send_command("j/activewindow").reply)
-        except (OSError, ValueError, KeyError):
-            return
-
-        cls = (win.get("class") or win.get("initialClass") or "").strip()
-        if (ws, cls) == self._last_win:
-            return
-        self._last_win = (ws, cls)
-
-        self.ws_lbl.set_label(f"Workspace {ws}")
-        if not cls:
-            self.win_ic.hide()
-            self.awc.set_spacing(0)
-            return
-
-        px = resolve_app_pixbuf(cls, 20)
-        if px:
-            self.win_ic.set_from_pixbuf(px)
-        else:
-            self.win_ic.set_from_icon_name("application-x-executable-symbolic", 20)
-        self.win_ic.show()
-        self.awc.set_spacing(8)

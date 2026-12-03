@@ -24,79 +24,6 @@ _DOT_PAD = 12
 _ANIM_MS = 350
 
 
-def _smootherstep(t: float) -> float:
-    return t * t * t * (t * (6.0 * t - 15.0) + 10.0)
-
-
-class OsdBar(Gtk.DrawingArea):
-    def __init__(self):
-        super().__init__(valign=Gtk.Align.CENTER)
-        self.set_name("osd-bar")
-        self.set_size_request(_BAR_W, _BAR_H)
-        self._ctx = self.get_style_context()
-        self._target = 0.0
-        self._shown = 0.0
-        self._anim = None
-        self.connect("draw", self._on_draw)
-
-    def set_fraction(self, frac: float) -> None:
-        frac = max(0.0, min(1.0, frac))
-        if not self.get_mapped():
-            # бар скрыт — просто выставляем значение без анимации
-            self._stop()
-            self._shown = self._target = frac
-        elif frac != self._target:
-            self._target = frac
-            self._animate(self._shown, frac)
-
-    def _animate(self, a: float, b: float) -> None:
-        self._stop()
-        t0 = 0
-
-        def tick(_w, clock):
-            nonlocal t0
-            now = clock.get_frame_time()
-            t0 = t0 or now
-            t = min((now - t0) / (_ANIM_MS * 1000), 1.0)
-            self._shown = a + (b - a) * _smootherstep(t)
-            self.queue_draw()
-            if t < 1.0:
-                return True
-            self._anim = None
-            return False
-
-        self._anim = self.add_tick_callback(tick)
-
-    def _stop(self) -> None:
-        if self._anim is not None:
-            self.remove_tick_callback(self._anim)
-            self._anim = None
-
-    @staticmethod
-    def _capsule(cr, x, y, w, h) -> None:
-        r = min(h, w) / 2
-        cr.arc(x + w - r, y + r, r, -math.pi / 2, 0)
-        cr.arc(x + w - r, y + h - r, r, 0, math.pi / 2)
-        cr.arc(x + r, y + h - r, r, math.pi / 2, math.pi)
-        cr.arc(x + r, y + r, r, math.pi, 1.5 * math.pi)
-        cr.close_path()
-
-    def _on_draw(self, _w, cr) -> bool:
-        w, h = self.get_allocated_width(), self.get_allocated_height()
-        state = self._ctx.get_state()
-        Gtk.render_background(self._ctx, cr, 0, 0, w, h)
-
-        Gdk.cairo_set_source_rgba(cr, self._ctx.get_color(state | Gtk.StateFlags.ACTIVE))
-        for i in range(_DOTS):
-            cr.arc(_DOT_PAD + i * _DOT_PITCH, h / 2, _DOT_R, 0, 2 * math.pi)
-            cr.fill()
-
-        self._capsule(cr, _INSET, _INSET, (w - 2 * _INSET) * self._shown, h - 2 * _INSET)
-        Gdk.cairo_set_source_rgba(cr, self._ctx.get_color(state))
-        cr.fill()
-        return False
-
-
 class ControlOSD(Box):
     def __init__(self, on_changed):
         super().__init__(
@@ -105,10 +32,15 @@ class ControlOSD(Box):
         )
         self._on_changed = on_changed
         self._armed = False
+        self._shown = 0.0
+        self._anim = 0
 
         self._icon_lbl = Label(name="osd-icon-label", v_align="center")
-        self._bar = OsdBar()
+        self._bar = Gtk.DrawingArea(name="osd-bar", valign=Gtk.Align.CENTER)
+        self._bar.set_size_request(_BAR_W, _BAR_H)
+        self._bar.connect("draw", self._draw_bar)
         self._val_lbl = Label(name="osd-value-label", v_align="center")
+
         self.add(Box(name="osd-icon-box", v_align="center", children=[self._icon_lbl]))
         self.add(self._bar)
         self.add(self._val_lbl)
@@ -134,11 +66,55 @@ class ControlOSD(Box):
             br.connect("screen", lambda _, v: self._update("screen", pct(v)))
 
         self._render("speaker", vol.volume, vol.muted)
-        GLib.idle_add(self._arm)
-
-    def _arm(self) -> bool:
         # игнорируем стартовые события сервисов, чтобы OSD не мигал при запуске
-        self._armed = True
+        GLib.idle_add(lambda: setattr(self, "_armed", True))
+
+    def _set_bar(self, frac: float) -> None:
+        frac = min(frac, 1.0)
+        if self._anim:
+            self._bar.remove_tick_callback(self._anim)
+            self._anim = 0
+        if not self._bar.get_mapped():
+            self._shown = frac  # бар скрыт — без анимации
+            return
+
+        a, t0 = self._shown, 0
+
+        def tick(_w, clock):
+            nonlocal t0
+            now = clock.get_frame_time()
+            t0 = t0 or now
+            t = min((now - t0) / (_ANIM_MS * 1000), 1.0)
+            self._shown = a + (frac - a) * t * t * t * (t * (6.0 * t - 15.0) + 10.0)
+            self._bar.queue_draw()
+            if t < 1.0:
+                return True
+            self._anim = 0
+            return False
+
+        self._anim = self._bar.add_tick_callback(tick)
+
+    def _draw_bar(self, bar, cr) -> bool:
+        w, h = bar.get_allocated_width(), bar.get_allocated_height()
+        ctx = bar.get_style_context()
+        state = ctx.get_state()
+        Gtk.render_background(ctx, cr, 0, 0, w, h)
+
+        Gdk.cairo_set_source_rgba(cr, ctx.get_color(state | Gtk.StateFlags.ACTIVE))
+        for i in range(_DOTS):
+            cr.arc(_DOT_PAD + i * _DOT_PITCH, h / 2, _DOT_R, 0, 2 * math.pi)
+            cr.fill()
+
+        x = y = _INSET
+        fw, fh = (w - 2 * _INSET) * self._shown, h - 2 * _INSET
+        r = min(fw, fh) / 2
+        cr.arc(x + fw - r, y + r, r, -math.pi / 2, 0)
+        cr.arc(x + fw - r, y + fh - r, r, 0, math.pi / 2)
+        cr.arc(x + r, y + fh - r, r, math.pi / 2, math.pi)
+        cr.arc(x + r, y + r, r, math.pi, 1.5 * math.pi)
+        cr.close_path()
+        Gdk.cairo_set_source_rgba(cr, ctx.get_color(state))
+        cr.fill()
         return False
 
     def _icon_for(self, dev: str, val: int, muted: bool) -> str:
@@ -157,7 +133,7 @@ class ControlOSD(Box):
         eff = 0 if muted else val
         self._icon_lbl.set_markup(self._icon_for(dev, val, muted))
         self._val_lbl.set_label(f"{eff}%")
-        self._bar.set_fraction(eff / 100)
+        self._set_bar(eff / 100)
 
     def _update(self, dev: str, val: int, muted: bool = False) -> None:
         if not self._armed or self._state[dev] == (val, muted):
