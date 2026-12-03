@@ -15,43 +15,50 @@ from fabric.widgets.box import Box
 from fabric.widgets.button import Button
 from fabric.widgets.label import Label
 
-import services.icons as icons
+import services.Icons.icons as icons
+from services.widgets.timer import TimerWidget, _cancel
 
 
 _MAX_RECORD_MINUTES = 90
 _MAX_RECORD_SECONDS = _MAX_RECORD_MINUTES * 60
-_MIN_SLIDE_MS = 300
 _PID_RE = re.compile(r"^(\d+)$", re.MULTILINE)
 
 
-def _cancel_source(source_id: int | None) -> None:
-    if source_id is not None:
-        GLib.source_remove(source_id)
-    return None
-
 def _get_pictures_dir() -> Path:
     pic_dir = GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_PICTURES)
-    if pic_dir: return Path(pic_dir)
-    if "XDG_PICTURES_DIR" in os.environ: return Path(os.environ["XDG_PICTURES_DIR"])
+    if pic_dir:
+        return Path(pic_dir)
+    if "XDG_PICTURES_DIR" in os.environ:
+        return Path(os.environ["XDG_PICTURES_DIR"])
     return Path.home() / "Pictures"
+
 
 def _get_videos_dir() -> Path:
     vid_dir = GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_VIDEOS)
-    if vid_dir: return Path(vid_dir)
-    if "XDG_VIDEOS_DIR" in os.environ: return Path(os.environ["XDG_VIDEOS_DIR"])
+    if vid_dir:
+        return Path(vid_dir)
+    if "XDG_VIDEOS_DIR" in os.environ:
+        return Path(os.environ["XDG_VIDEOS_DIR"])
     return Path.home() / "Videos"
 
+
 def _send_notification(summary: str, body: str = "", icon=None, actions=None) -> str:
-    cmd = ["notify-send","-a","Vidgex-Shell",summary]
-    if body: cmd.append(body)
-    if icon: cmd.extend(["-i", str(icon)])
+    cmd = ["notify-send", "-a", "Vidgex-Shell", summary]
+    if body:
+        cmd.append(body)
+    if icon:
+        cmd.extend(["-i", str(icon)])
     if actions:
-        for act_id, act_label in actions: cmd.extend(["-A", f"{act_id}={act_label}"])
+        for act_id, act_label in actions:
+            cmd.extend(["-A", f"{act_id}={act_label}"])
     res = subprocess.run(cmd, capture_output=True, text=True)
     return res.stdout.strip()
 
+
 def _copy_to_clipboard(file_path: Path):
-    with open(file_path,"rb") as f: subprocess.run(["wl-copy"], stdin=f)
+    with open(file_path, "rb") as f:
+        subprocess.run(["wl-copy"], stdin=f)
+
 
 def _get_recording_state() -> tuple[int, float] | None:
     res = subprocess.run(
@@ -67,147 +74,138 @@ def _get_recording_state() -> tuple[int, float] | None:
         if pid == my_pid:
             continue
         try:
-            # Процесс может завершиться между pgrep и чтением /proc/<pid>
             return pid, os.stat(f"/proc/{pid}").st_mtime
         except OSError:
             continue
     return None
 
+
 def _is_recording() -> bool:
     return _get_recording_state() is not None
 
+
 def _run_ocr():
     time.sleep(0.5)
-    p1 = subprocess.Popen(["hyprshot","-m","region","-z","-r","-s"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-    p2 = subprocess.Popen(["tesseract","-l","eng+rus","-","-"], stdin=p1.stdout, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    p1 = subprocess.Popen(["hyprshot", "-m", "region", "-z", "-r", "-s"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    p2 = subprocess.Popen(["tesseract", "-l", "eng+rus", "-", "-"], stdin=p1.stdout, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
     p1.stdout.close()
-    out,_ = p2.communicate()
+    out, _ = p2.communicate()
     text = out.decode("utf-8").strip()
     subprocess.run(["wl-copy"], input=text.encode("utf-8"))
-    _send_notification("OCR Success","Text Copied to Clipboard")
+    _send_notification("OCR Success", "Text Copied to Clipboard")
+
 
 def _run_recording():
     save_dir = _get_videos_dir() / "Recordings"
     save_dir.mkdir(parents=True, exist_ok=True)
     if _is_recording():
-        subprocess.run(["pkill","-SIGINT","-f","gpu-screen-recorder"]); time.sleep(1)
+        subprocess.run(["pkill", "-SIGINT", "-f", "gpu-screen-recorder"])
+        time.sleep(1)
         mp4_files = list(save_dir.glob("*.mp4"))
         last_video = max(mp4_files, key=lambda f: f.stat().st_mtime) if mp4_files else None
-        action = _send_notification("⬜ Recording stopped", actions=[("view","View"),("open","Open folder")])
-        if action=="view" and last_video: subprocess.run(["xdg-open",str(last_video)])
-        elif action in ("view","open"): subprocess.run(["xdg-open",str(save_dir)])
+        action = _send_notification("Recording stopped", actions=[("view", "View"), ("open", "Open folder")])
+        if action == "view" and last_video:
+            subprocess.run(["xdg-open", str(last_video)])
+        elif action in ("view", "open"):
+            subprocess.run(["xdg-open", str(save_dir)])
     else:
         output_file = save_dir / f"{datetime.now().strftime('%Y-%m-%d-%H-%M-%S')}.mp4"
-        _send_notification("🔴 Recording started")
-        subprocess.Popen(["gpu-screen-recorder","-w","screen","-q","ultra","-a","default_output","-ac","opus","-cr","full","-f","60","-o",str(output_file)])
+        _send_notification("Recording started")
+        subprocess.Popen([
+            "gpu-screen-recorder", "-w", "screen", "-q", "ultra", "-a",
+            "default_output", "-ac", "opus", "-cr", "full", "-f", "60", "-o", str(output_file)
+        ])
+
 
 def _wait_for_file(file_path: Path, timeout: float = 6.0):
-    count=0; max_steps=int(timeout/0.2)
-    while count<max_steps:
-        if file_path.is_file() and file_path.stat().st_size>0:
-            lsof=subprocess.run(["lsof",str(file_path)], capture_output=True)
-            if lsof.returncode!=0: time.sleep(0.2); return
-        time.sleep(0.2); count+=1
+    count = 0
+    max_steps = int(timeout / 0.2)
+    while count < max_steps:
+        if file_path.is_file() and file_path.stat().st_size > 0:
+            lsof = subprocess.run(["lsof", str(file_path)], capture_output=True)
+            if lsof.returncode != 0:
+                time.sleep(0.2)
+                return
+        time.sleep(0.2)
+        count += 1
+
 
 def _apply_mockup(full_path: Path):
-    temp_file=full_path.with_name(f"{full_path.stem}_temp.png"); mockup_file=full_path.with_name(f"{full_path.stem}_mockup.png")
-    cmd1=["magick",str(full_path),"(","+clone","-alpha","extract","-draw","fill black polygon 0,0 0,20 20,0 fill white circle 20,20 20,0","("+ "+clone","-flip",")","-compose","Multiply","-composite","("+ "+clone","-flop",")","-compose","Multiply","-composite",")","-alpha","off","-compose","CopyOpacity","-composite",str(temp_file)]
-    cmd2=["magick",str(temp_file),"("+ "+clone","-background","black","-shadow","60x20+0+10","-alpha","set","-channel","A","-evaluate","multiply","1","+channel",")","+swap","-background","none","-layers","merge","+repage",str(mockup_file)]
-    subprocess.run(cmd1,capture_output=True); subprocess.run(cmd2,capture_output=True)
-    mockup_file.replace(full_path); temp_file.unlink(missing_ok=True)
+    temp_file = full_path.with_name(f"{full_path.stem}_temp.png")
+    mockup_file = full_path.with_name(f"{full_path.stem}_mockup.png")
+    cmd1 = [
+        "magick", str(full_path), "(", "+clone", "-alpha", "extract",
+        "-draw", "fill black polygon 0,0 0,20 20,0 fill white circle 20,20 20,0",
+        "(", "+clone", "-flip", ")", "-compose", "Multiply", "-composite",
+        "(", "+clone", "-flop", ")", "-compose", "Multiply", "-composite",
+        ")", "-alpha", "off", "-compose", "CopyOpacity", "-composite", str(temp_file)
+    ]
+    cmd2 = [
+        "magick", str(temp_file), "(", "+clone", "-background", "black",
+        "-shadow", "60x20+0+10", "-alpha", "set", "-channel", "A", "-evaluate",
+        "multiply", "1", "+channel", ")", "+swap", "-background", "none",
+        "-layers", "merge", "+repage", str(mockup_file)
+    ]
+    subprocess.run(cmd1, capture_output=True)
+    subprocess.run(cmd2, capture_output=True)
+    mockup_file.replace(full_path)
+    temp_file.unlink(missing_ok=True)
 
-def _run_screenshot(mode: str, mockup: bool=False):
+
+def _run_screenshot(mode: str, mockup: bool = False):
     time.sleep(0.5)
-    save_dir=_get_pictures_dir()/ "Screenshots"; save_dir.mkdir(parents=True, exist_ok=True)
-    save_file=f"{datetime.now().strftime('%y%m%d_%Hh%Mm%Ss')}_screenshot.png"; full_path=save_dir/save_file
-    cmd=["hyprshot","-s"]
-    if mode=="p": cmd+=["-z","-m","output","-o",str(save_dir),"-f",save_file]
-    elif mode=="s": cmd+=["-z","-m","region","-o",str(save_dir),"-f",save_file]
-    elif mode=="w": time.sleep(0.1); cmd+=["-m","window","-o",str(save_dir),"-f",save_file]
-    subprocess.run(cmd); time.sleep(0.5); _wait_for_file(full_path)
-    if mockup: _apply_mockup(full_path)
+    save_dir = _get_pictures_dir() / "Screenshots"
+    save_dir.mkdir(parents=True, exist_ok=True)
+    save_file = f"{datetime.now().strftime('%y%m%d_%Hh%Mm%Ss')}_screenshot.png"
+    full_path = save_dir / save_file
+    cmd = ["hyprshot", "-s"]
+    if mode == "p":
+        cmd += ["-z", "-m", "output", "-o", str(save_dir), "-f", save_file]
+    elif mode == "s":
+        cmd += ["-z", "-m", "region", "-o", str(save_dir), "-f", save_file]
+    elif mode == "w":
+        time.sleep(0.1)
+        cmd += ["-m", "window", "-o", str(save_dir), "-f", save_file]
+    subprocess.run(cmd)
+    time.sleep(0.5)
+    _wait_for_file(full_path)
+    if mockup:
+        _apply_mockup(full_path)
     _copy_to_clipboard(full_path)
-    action=_send_notification("Screenshot saved",str(full_path),icon=full_path,actions=[("view","View"),("open","Open Folder")])
-    if action=="view": subprocess.run(["xdg-open",str(full_path)])
-    elif action=="open": subprocess.run(["xdg-open",str(full_path.parent)])
+    action = _send_notification("Screenshot saved", str(full_path), icon=full_path, actions=[("view", "View"), ("open", "Open Folder")])
+    if action == "view":
+        subprocess.run(["xdg-open", str(full_path)])
+    elif action == "open":
+        subprocess.run(["xdg-open", str(full_path.parent)])
 
 
-class _SlideLabel(Gtk.Stack):
-    """Две накладываемые метки, между которыми идёт горизонтальный слайд влево."""
+class RecordTimerWidget(TimerWidget):
+    """Адаптер TimerWidget для записи видео (отображает MM:SS)."""
 
-    def __init__(self, label_name: str, text: str):
-        super().__init__(
-            transition_type=Gtk.StackTransitionType.NONE,
-            transition_duration=_MIN_SLIDE_MS,
-            homogeneous=True,
-        )
-        # Обе метки имеют то же имя, что и раньше, поэтому CSS
-        # #record-timer-mm применяется к ним без изменений.
-        self._lbls = (
-            Label(name=label_name, label=text, xalign=0.5),
-            Label(name=label_name, label=text, xalign=0.5),
-        )
-        self._idx = 0
-        self._text = text
-        for lbl in self._lbls:
-            self.add(lbl)
-        self.show_all()
-        self.set_visible_child(self._lbls[0])
-
-    def set_text(self, text: str, animate: bool) -> None:
-        if text == self._text:
-            return
-        self._text = text
-        self._idx ^= 1
-        lbl = self._lbls[self._idx]
-        lbl.set_label(text)
-        # Тип перехода задаётся до смены видимого child
-        self.set_transition_type(
-            Gtk.StackTransitionType.SLIDE_LEFT if animate
-            else Gtk.StackTransitionType.NONE
-        )
-        self.set_visible_child(lbl)
-
-
-class RecordTimerWidget(Box):
     def __init__(self):
-        super().__init__(
-            name="record-timer-box",
-            orientation="v",
-            v_align="center",
-            h_align="center",
-        )
-        self.mm_stack = _SlideLabel("record-timer-mm", "00")
-        self.ss_stack = _SlideLabel("record-timer-ss", "00")
-        self.add(self.mm_stack)
-        self.add(self.ss_stack)
+        super().__init__("record")
+        for lbl in self.hh_stack.labels:
+            lbl.set_name("record-timer-mm")
+        for lbl in self.mm_stack.labels:
+            lbl.set_name("record-timer-ss")
+        self.reset()
 
-        self._last_sec: int | None = None
+    def update_time(self, elapsed_seconds: int, animate: bool = True):
+        # Умножаем на 60, чтобы поле часов TimerWidget работало как минуты, а минут — как секунды
+        super().update_time(elapsed_seconds * 60, animate=animate)
 
-    def update_time(self, elapsed_seconds: int) -> None:
-        clamped = max(0, min(_MAX_RECORD_SECONDS, elapsed_seconds))
-        if clamped == self._last_sec:
-            return
-        animate = self._last_sec is not None
-        self._last_sec = clamped
-
-        mm = min(_MAX_RECORD_MINUTES, clamped // 60)
-        ss = clamped % 60 if mm < _MAX_RECORD_MINUTES else 0
-
-        self.mm_stack.set_text(f"{mm:02d}", animate)
-        self.ss_stack.set_text(f"{ss:02d}", animate)
-
-    def reset(self) -> None:
-        self._last_sec = None
-        self.mm_stack.set_text("00", animate=False)
-        self.ss_stack.set_text("00", animate=False)
+    def reset(self):
+        self._last_str = None
+        self._last_total = None
+        self.hh_stack.set_text("00", direction=0)
+        self.mm_stack.set_text("00", direction=0)
 
 
 class ToolsTab(Box):
     _MENU_ITEMS = (
-        (icons.ssregion,     ("screenshot","s"), "<b>Area screenshot</b>"),
-        (icons.sswindow,     ("screenshot","w"), "<b>Window screenshot</b>"),
-        (icons.ssfull,       ("screenshot","p"), "<b>Full screenshot</b>"),
+        (icons.ssregion,     ("screenshot", "s"), "<b>Area screenshot</b>"),
+        (icons.sswindow,     ("screenshot", "w"), "<b>Window screenshot</b>"),
+        (icons.ssfull,       ("screenshot", "p"), "<b>Full screenshot</b>"),
         (icons.ocr,          ("ocr",),           "<b>OCR</b>"),
         (icons.screenrecord, ("record",),        "<b>Screen Recording</b>"),
     )
@@ -216,9 +214,13 @@ class ToolsTab(Box):
 
     def __init__(self, close_panel, **kwargs):
         super().__init__(
-            name="tools-tab", orientation="v", spacing=0,
-            h_align="fill", v_align="fill",
-            h_expand=True, v_expand=True,
+            name="tools-tab",
+            orientation="v",
+            spacing=0,
+            h_align="fill",
+            v_align="fill",
+            h_expand=True,
+            v_expand=True,
             **kwargs,
         )
         self._close_panel = close_panel
@@ -235,9 +237,12 @@ class ToolsTab(Box):
         self.connect("destroy", lambda *_: self.cleanup())
 
         row = Box(
-            orientation="h", spacing=6,
-            h_align="center", v_align="center",
-            h_expand=True, v_expand=True,
+            orientation="h",
+            spacing=6,
+            h_align="center",
+            v_align="center",
+            h_expand=True,
+            v_expand=True,
         )
         for icon_markup, action_tuple, tooltip in self._MENU_ITEMS:
             is_record = action_tuple[0] == "record"
@@ -250,7 +255,7 @@ class ToolsTab(Box):
                 revealer = Gtk.Revealer(
                     name="record-timer-revealer",
                     transition_type=Gtk.RevealerTransitionType.SLIDE_RIGHT,
-                    transition_duration=220,
+                    transition_duration=480,
                     reveal_child=False,
                 )
                 revealer.add(timer_widget)
@@ -270,7 +275,9 @@ class ToolsTab(Box):
                 btn_child = lbl
 
             btn = Button(
-                child=btn_child, tooltip_markup=tooltip, can_focus=False,
+                child=btn_child,
+                tooltip_markup=tooltip,
+                can_focus=False,
                 v_align="center",
             )
             btn.get_style_context().add_class(self.CSS_BTN)
@@ -324,7 +331,7 @@ class ToolsTab(Box):
         )
 
     def _stop_rec_timer(self) -> None:
-        self._rec_timer_id = _cancel_source(self._rec_timer_id)
+        self._rec_timer_id = _cancel(self._rec_timer_id)
 
     def _on_rec_tick(self) -> bool:
         if self._destroyed or self._rec_pid is None:
@@ -392,13 +399,16 @@ class ToolsTab(Box):
         return False
 
     def _dispatch_action(self, action_type_name: str, *args) -> None:
-        if action_type_name=="ocr": threading.Thread(target=_run_ocr, daemon=True).start()
-        elif action_type_name=="record": threading.Thread(target=_run_recording, daemon=True).start()
-        elif action_type_name=="screenshot": threading.Thread(target=_run_screenshot, args=(args[0],), daemon=True).start()
+        if action_type_name == "ocr":
+            threading.Thread(target=_run_ocr, daemon=True).start()
+        elif action_type_name == "record":
+            threading.Thread(target=_run_recording, daemon=True).start()
+        elif action_type_name == "screenshot":
+            threading.Thread(target=_run_screenshot, args=(args[0],), daemon=True).start()
 
     def _on_action_clicked(self, _button, action_tuple, is_record: bool) -> None:
-        action_name,*args = action_tuple
-        self._dispatch_action(action_name,*args)
+        action_name, *args = action_tuple
+        self._dispatch_action(action_name, *args)
         if is_record:
             for delay_ms in (100, 600, 1200):
                 self._schedule_refresh(delay_ms)

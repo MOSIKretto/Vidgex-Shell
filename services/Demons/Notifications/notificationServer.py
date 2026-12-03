@@ -8,12 +8,15 @@ from fabric.notifications.service import Notification, Notifications
 from fabric.widgets.box import Box
 from gi.repository import GdkPixbuf, GLib, Gtk, Pango
 
-from services.Notifications.glyph import GlyphSound, SideGlyph
-from services.Notifications.image import CustomImage
-
+import services.Icons.icons as icons
+from services.Demons.Notifications.glyph import GlyphSound, SideGlyph
+from services.Icons.getIcons import resolve_app_pixbuf
 
 _CACHE = GLib.get_user_cache_dir() + "/vidgex-shell"
 _DND_FLAG = Path(_CACHE, "dnd")
+
+# app_name / desktop_entry, с которыми шелл шлёт собственные уведомления (в нижнем регистре)
+_SELF_APP_NAMES = frozenset({"vidgex-shell"})
 
 THUMBNAIL_SIZE = 48
 _MAX_SUMMARY = 80
@@ -21,8 +24,13 @@ _MAX_BODY = 150
 _MAX_APP_NAME = 30
 _MAX_ACTION_LABEL = 20
 
+_SHELL_ICON_CLASS = "notification-shell-icon"
+
 _LEFT_GLYPH_STYLE = "margin-right: -10px; margin-top: -8px;"
 _RIGHT_GLYPH_STYLE = "margin-left: -10px; margin-top: -8px;"
+
+# Прозрачные pixbuf-маркеры: по ним make_image узнаёт уведомление шелла
+_shell_marker_cache: dict[int, GdkPixbuf.Pixbuf] = {}
 
 
 def _safe_markup(text: str) -> str:
@@ -33,15 +41,42 @@ def _safe_markup(text: str) -> str:
         return GLib.markup_escape_text(text)
 
 
+def _shell_icon_pixbuf(size: int) -> GdkPixbuf.Pixbuf:
+    """Прозрачный маркер вместо настоящей картинки."""
+    pb = _shell_marker_cache.get(size)
+    if pb is None:
+        pb = GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, True, 8, size, size)
+        pb.fill(0x00000000)
+        _shell_marker_cache[size] = pb
+    return pb
+
+
+def _is_shell_pixbuf(pixbuf: GdkPixbuf.Pixbuf | None) -> bool:
+    return pixbuf is not None and any(pixbuf is p for p in _shell_marker_cache.values())
+
+
+def _is_shell_notification(raw: Notification) -> bool:
+    app_name = str(raw.app_name or "").strip().lower()
+    desktop_entry = str(getattr(raw, "desktop_entry", None) or "").strip().lower()
+    return app_name in _SELF_APP_NAMES or desktop_entry in _SELF_APP_NAMES
+
+
 class NotificationData:
     __slots__ = (
-        "id", "uuid", "timestamp",
-        "app_name", "summary", "body", "body_markup",
-        "timeout", "thumbnail", "actions",
+        "id",
+        "uuid",
+        "timestamp",
+        "app_name",
+        "summary",
+        "body",
+        "body_markup",
+        "timeout",
+        "thumbnail",
+        "actions",
         "_raw",
     )
 
-    def __init__(self, raw: Notification, notif_id: int) -> None:
+    def __init__(self, raw: Notification, notif_id: int, glyph_timeout: int = 2000) -> None:
         self._raw = raw
         self.id = notif_id
         self.uuid = uuid4().hex
@@ -51,20 +86,28 @@ class NotificationData:
         self.summary = str(raw.summary or "")[:_MAX_SUMMARY]
         self.body = str(raw.body or "")[:_MAX_BODY]
         self.body_markup = _safe_markup(self.body)
-        self.timeout = raw.timeout
-        self.thumbnail = self._load_thumbnail(raw)
+
+        # Системное уведомление шелла держится ровно столько, сколько длится глиф
+        if _is_shell_notification(raw):
+            self.timeout = glyph_timeout
+        else:
+            self.timeout = raw.timeout
+
+        self.thumbnail = self._load_app_icon(raw)
         self.actions = self._build_actions(raw)
 
     @staticmethod
-    def _load_thumbnail(raw: Notification) -> GdkPixbuf.Pixbuf | None:
+    def _load_app_icon(raw: Notification) -> GdkPixbuf.Pixbuf | None:
+        if _is_shell_notification(raw):
+            return _shell_icon_pixbuf(THUMBNAIL_SIZE)
+
+        key = str(getattr(raw, "desktop_entry", None) or raw.app_name or "").strip()
+        if not key:
+            return None
         try:
-            pixbuf = raw.image_pixbuf
-            if pixbuf is None:
-                return None
-            return pixbuf.scale_simple(
-                THUMBNAIL_SIZE, THUMBNAIL_SIZE, GdkPixbuf.InterpType.BILINEAR
-            )
-        except GLib.Error:
+            return resolve_app_pixbuf(key, THUMBNAIL_SIZE)
+        except Exception as e:
+            print(f"[NotificationData] иконка приложения '{key}': {e}")
             return None
 
     def _build_actions(self, raw: Notification) -> tuple:
@@ -76,6 +119,7 @@ class NotificationData:
         def run() -> None:
             action.invoke()
             self._raw.close("dismissed-by-user")
+
         return run
 
     def close(self, reason: str = "dismissed-by-user") -> None:
@@ -92,7 +136,7 @@ class NotificationServer(Notifications):
     _default: "NotificationServer | None" = None
 
     @Signal
-    def notification_dnd_added(self, notification_id: int) -> None:...
+    def notification_dnd_added(self, notification_id: int) -> None: ...
 
     @classmethod
     def get_default(cls) -> "NotificationServer":
@@ -118,6 +162,44 @@ class NotificationServer(Notifications):
         NotificationServer._default = self
 
     @property
+    def glyph_duration(self) -> int:
+        """Длительность проигрыша глифа в миллисекундах."""
+        for target in (
+            getattr(self, "_left_glyph", None),
+            getattr(self, "_right_glyph", None),
+            getattr(self, "_sound", None),
+            SideGlyph,
+            GlyphSound,
+        ):
+            if target is None:
+                continue
+            for attr in (
+                "duration_ms",
+                "duration",
+                "DURATION_MS",
+                "DURATION",
+                "_duration_ms",
+                "_duration",
+                "total_duration",
+                "animation_duration",
+            ):
+                val = getattr(target, attr, None)
+                if isinstance(val, (int, float)) and val > 0:
+                    return int(val * 1000) if val < 50 else int(val)
+
+        try:
+            import services.Demons.Notifications.glyph as _gm
+
+            for attr in ("GLYPH_DURATION_MS", "GLYPH_DURATION", "DURATION_MS", "DURATION"):
+                val = getattr(_gm, attr, None)
+                if isinstance(val, (int, float)) and val > 0:
+                    return int(val * 1000) if val < 50 else int(val)
+        except Exception:
+            pass
+
+        return 2000
+
+    @property
     def dnd(self) -> bool:
         return self._dnd
 
@@ -136,10 +218,32 @@ class NotificationServer(Notifications):
         return data
 
     @staticmethod
-    def make_image(pixbuf: GdkPixbuf.Pixbuf) -> CustomImage:
-        img = CustomImage(pixbuf=pixbuf)
+    def make_image(pixbuf: GdkPixbuf.Pixbuf) -> Gtk.Widget:
+        if _is_shell_pixbuf(pixbuf):
+            size = pixbuf.get_width()
+            label = Gtk.Label()
+            label.set_markup(icons.hash)
+            label.set_size_request(size, size)
+            label.set_halign(Gtk.Align.CENTER)
+            label.set_valign(Gtk.Align.START)
+            label.get_style_context().add_class(_SHELL_ICON_CLASS)
+            return label
+
+        img = Gtk.Image.new_from_pixbuf(pixbuf)
         img.set_valign(Gtk.Align.START)
         return img
+
+    @staticmethod
+    def is_shell_app(app_name) -> bool:
+        return str(app_name or "").strip().lower() in _SELF_APP_NAMES
+
+    @staticmethod
+    def is_shell_pixbuf(pixbuf: GdkPixbuf.Pixbuf | None) -> bool:
+        return _is_shell_pixbuf(pixbuf)
+
+    @staticmethod
+    def shell_icon_pixbuf(size: int = THUMBNAIL_SIZE) -> GdkPixbuf.Pixbuf:
+        return _shell_icon_pixbuf(size)
 
     @staticmethod
     def safe_markup(text: str) -> str:
@@ -155,7 +259,7 @@ class NotificationServer(Notifications):
 
     def _prepare(self, notif_id: int) -> NotificationData:
         raw = self.get_notification_from_id(notif_id)
-        data = NotificationData(raw, notif_id)
+        data = NotificationData(raw, notif_id, glyph_timeout=self.glyph_duration)
         self._data[notif_id] = data
         data.connect_closed(lambda _reason, i=notif_id: self._data.pop(i, None))
         return data

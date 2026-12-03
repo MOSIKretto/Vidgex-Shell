@@ -12,8 +12,8 @@ from fabric.widgets.scrolledwindow import ScrolledWindow
 from gi.repository import GLib, Gtk
 
 
-import services.icons as icons
-from services.Notifications.notificationServer import NotificationServer
+import services.Icons.icons as icons
+from services.Demons.Notifications.notificationServer import NotificationServer
 
 
 from modules.Notch.MainWindow.Dashboard.NotificationHistory.historyEntry import (

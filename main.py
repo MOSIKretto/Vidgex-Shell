@@ -1,4 +1,6 @@
-import sys, signal, weakref
+import signal
+import sys
+import weakref
 import setproctitle
 
 from gi.repository import GLib
@@ -7,13 +9,13 @@ from fabric import Application
 from fabric.hyprland.service import Hyprland
 from fabric.utils import get_relative_path
 
-from modules.notch import Notch
 from modules.bar import Bar
+from modules.notch import Notch
 
-from services.infiniteDesktop import start_canvas_daemon
-from services.corners import Corners
-from services.Notifications.notificationServer import NotificationServer
-from services.session import SessionManager, AppResolver
+from services.Demons.Notifications.notificationServer import NotificationServer
+from services.Demons.Desktop.desktop import start_canvas_daemon
+from services.Demons.Session.session import AppResolver, SessionManager
+from services.Demons.Corners.corners import Corners
 
 
 setproctitle.setproctitle("vidgex-shell")
@@ -22,19 +24,15 @@ notification_server = NotificationServer()
 bar = Bar()
 notch = Notch()
 
-
 bar.notch = notch
 notch.bar = weakref.ref(bar)
-
 
 app = Application("vidgex-shell", bar, notch, Corners())
 css_path = get_relative_path("main.css")
 app.set_stylesheet_from_file(css_path)
 app.set_css = lambda: app.set_stylesheet_from_file(css_path)
 
-
 session = SessionManager(resolver=AppResolver())
-
 
 
 def run():

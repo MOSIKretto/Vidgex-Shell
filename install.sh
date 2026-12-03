@@ -35,7 +35,6 @@ aur_helper="yay"
 PACKAGES=(
   hyprland
   hypridle
-  hyprpicker
   hyprshot
   hyprsunset
 
@@ -46,7 +45,6 @@ PACKAGES=(
   python-gobject
   vte3
 
-  awww
   brightnessctl
   cliphist
   libnotify

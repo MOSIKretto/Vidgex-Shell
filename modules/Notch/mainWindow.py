@@ -5,24 +5,19 @@ from gi.repository import Gdk, GLib, Gtk
 from fabric.widgets.box import Box
 from fabric.widgets.stack import Stack
 
-from modules.Notch.MainWindow.musicPlayer import Player
-from modules.Notch.MainWindow.monitors import Monitor
 from modules.Notch.MainWindow.dashboard import Dashboard
+from modules.Notch.MainWindow.monitors import Monitor
+from modules.Notch.MainWindow.musicPlayer import Player
 
 
 _NAV_ITEMS = ("dashboard", "player", "monitors", "close")
-_DASHBOARD_APPLETS = frozenset({"dashboard", "network_applet", "bluetooth"})
-
-_INDICATOR_MS = 350
-_STACK_MS = 480
-
 
 def _smootherstep(t: float) -> float:
     return t * t * t * (t * (6.0 * t - 15.0) + 10.0)
 
 
 class SlidingIndicator(Gtk.DrawingArea):
-    def __init__(self, duration_ms: int = _INDICATOR_MS):
+    def __init__(self, duration_ms: int = 480):
         super().__init__(name="switcher-indicator")
         self._duration = duration_ms * 1000
         self._cur = None
@@ -99,20 +94,20 @@ class MainWindow(Box):
 
         self._sections = {
             "dashboard": self.dashboard,
-            "player":    self.player,
-            "monitors":  self.monitors,
+            "player": self.player,
+            "monitors": self.monitors,
         }
 
         self.stack = Stack(
             name="stack",
             transition_type="slide-left-right",
-            transition_duration=_STACK_MS,
+            transition_duration=480,
             v_expand=True,
         )
         self.stack.set_homogeneous(False)
         self.stack.add_titled(self.dashboard, "dashboard", "Dashboard")
-        self.stack.add_titled(self.player,    "player",    "Player")
-        self.stack.add_titled(self.monitors,  "monitors",  "Monitors")
+        self.stack.add_titled(self.player, "player", "Player")
+        self.stack.add_titled(self.monitors, "monitors", "Monitors")
 
         self.switcher = Gtk.StackSwitcher(name="switcher", spacing=8)
         self.switcher.set_stack(self.stack)
@@ -138,8 +133,8 @@ class MainWindow(Box):
                 self.switcher.set_child_packing(
                     child, True, True, 0, Gtk.PackType.START
                 )
-                self._size_group.add_widget(child)
-                self._nav_buttons.append(child)
+            self._size_group.add_widget(child)
+            self._nav_buttons.append(child)
         self._nav_buttons.append(self.close_button)
 
         self.indicator = SlidingIndicator()
@@ -174,7 +169,6 @@ class MainWindow(Box):
 
     @property
     def current_section(self) -> str:
-        """Имя последней открытой секции (видимый child стека)."""
         if self._destroyed or not self._sections:
             return "dashboard"
         child = self.stack.get_visible_child()
@@ -201,10 +195,7 @@ class MainWindow(Box):
         self.close_button.get_style_context().remove_class("focused")
 
     def _sync_notch_cw(self, name: str) -> None:
-        if name == "dashboard":
-            if self.notch._cw not in _DASHBOARD_APPLETS:
-                self.notch._cw = "dashboard"
-        else:
+        if self.notch is not None:
             self.notch._cw = name
 
     def _on_stack_child_changed(self, stack, _) -> None:
@@ -266,8 +257,6 @@ class MainWindow(Box):
             return
         if name in _NAV_ITEMS[:3]:
             self._set_nav_index(_NAV_ITEMS.index(name))
-        else:
-            self.stack.set_visible_child(self._sections[name])
         self.grab_focus()
 
     def cleanup(self) -> None:

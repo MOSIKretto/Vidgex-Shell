@@ -1,6 +1,8 @@
 import math
 
+
 import gi
+
 
 gi.require_version("Gdk", "3.0")
 gi.require_version("GdkPixbuf", "2.0")
@@ -10,17 +12,34 @@ from fabric.widgets.box import Box
 from fabric.widgets.label import Label
 from gi.repository import GdkPixbuf, GLib, Gtk, Pango
 
-from .historyStorage import get_safe_image_path, is_safe_image_file, submit_io_task
+
+from .historyStorage import (
+    DRAG_REACH,
+    TRASH_INSET,
+    get_safe_image_path,
+    is_safe_image_file,
+    submit_io_task,
+)
+
 
 # Единая длительность ВСЕХ анимаций модуля: появление, уход, возврат, раскрытие колоды, crossfade
 ANIM_MS = 480
 ANIM_SEC = ANIM_MS / 1000.0
 
+
 _BODY_LINES = 2   # сколько строк текста уведомления видно в истории; остальное — многоточие
+
 
 # «Резина» при движении мыши против жеста: смещение = frac * _RUBBER, но не больше _RUBBER_MAX по модулю
 _RUBBER, _RUBBER_MAX = 0.12, 0.15
-_FRAC_MIN, _FRAC_MAX = -_RUBBER_MAX / _RUBBER, 1.0   # допустимый диапазон frac у drag_to
+# Допустимый диапазон frac у drag_to: вперёд — не дальше DRAG_REACH (курсор на корзине)
+_FRAC_MIN, _FRAC_MAX = -_RUBBER_MAX / _RUBBER, DRAG_REACH
+
+
+# Попадание в корзину: радиус (px) и минимальная раскрытость (px), с которой корзину можно «взять»
+_HIT_RADIUS = 30.0
+_HIT_MIN_REVEAL = 40.0
+
 
 # Корзина в сетке 24×24: ломаные (x0, y0, x1, y1, ...)
 _TRASH = ((4.5, 7, 19.5, 7), (9.5, 7, 9.5, 4.5, 14.5, 4.5, 14.5, 7),
@@ -47,7 +66,8 @@ class CardSlide(Gtk.Bin):
     Сдвиг рисуется трансформацией cairo: потомок не пересчитывается на каждом кадре.
     Размеры и размещение потомка — стандартные для Gtk.Bin.
     Тик-колбэк живёт только во время анимации. Во время перетаскивания слайд ничего не
-    удаляет и не решает сам: исход определяется только отпусканием (см. SwipeGesture).
+    удаляет и не решает сам: исход определяется только отпусканием (см. SwipeGesture):
+    карточка удаляется, только если курсор в этот момент находится на корзине (hits_hint).
     on_busy(True) приходит в начале перетаскивания, входа и выхода, on_busy(False) — когда
     карточка снова лежит на месте: всё это время колода держит под ней следующую карту."""
     __gtype_name__ = "NotificationCardSlide"
@@ -58,7 +78,7 @@ class CardSlide(Gtk.Bin):
         self._dx, self._op, self._t0 = 0.0, 1.0, 0     # доля ухода, прозрачность, старт анимации
         self._anim = self._tick = None                  # (total, step, done) / id тик-колбэка
         self._dead = self._hint = self._armed = self.exiting = self._dragging = False
-        self._arm_at = 0.32                             # доля ширины, с которой удаление «взведено»
+        self._arm_at = 0.32                             # доля ухода, с которой корзина видна «полностью»
         self.gesture = self.on_tap = self.on_busy = None  # on_busy(bool): под картой нужна следующая
         self.connect("destroy", self._on_destroy)
 
@@ -96,6 +116,19 @@ class CardSlide(Gtk.Bin):
         if armed != self._armed and not self._dead:
             self._armed = armed
             self.queue_draw()
+
+    def hits_hint(self, x: float, y: float) -> bool:
+        """Находится ли точка (в координатах слайда) на корзине.
+        Вправо от корзины зона бесконечно снисходительна: курсор за краем на той же высоте
+        тоже считается попаданием. Пока корзина раскрыта меньше _HIT_MIN_REVEAL — попадания нет."""
+        child = self.get_child()
+        if self._dead or child is None or not self._hint or self._dx <= 0.002:
+            return False
+        w, h = self.get_allocated_width(), self.get_allocated_height()
+        cx, cy, _y0, _y1, reveal, fade = self._hint_geometry(w, h, child)
+        if reveal < _HIT_MIN_REVEAL or fade <= 0.0:
+            return False
+        return math.hypot(max(0.0, cx - x), y - cy) <= _HIT_RADIUS
 
     def play_enter(self, done=None) -> None:
         """Выезд справа налево."""
@@ -144,10 +177,10 @@ class CardSlide(Gtk.Bin):
         return True
 
     def drag_to(self, frac: float) -> float:
-        """Смещение за жестом (положительный frac — карточка уезжает влево). Возвращает frac,
-        зажатый в допустимый диапазон: вызывающий обязан подтянуть к нему точку отсчёта жеста.
-        Тогда «ушёл за край и продолжил вести» не копит невидимый запас, и обратное движение
-        возвращает карточку сразу."""
+        """Смещение за жестом (положительный frac — карточка уезжает влево, не дальше DRAG_REACH).
+        Возвращает frac, зажатый в допустимый диапазон: вызывающий обязан подтянуть к нему
+        точку отсчёта жеста. Тогда «ушёл за край и продолжил вести» не копит невидимый запас,
+        и обратное движение возвращает карточку сразу."""
         frac = clamp(frac, _FRAC_MIN, _FRAC_MAX)
         if self._dragging and not self._dead:
             self._set(frac if frac > 0 else frac * _RUBBER)   # «резина» вправо
@@ -232,17 +265,24 @@ class CardSlide(Gtk.Bin):
         cr.restore()
         return False
 
-    def _draw_hint(self, cr, w: int, h: int, child) -> None:
-        """Круг с корзиной в месте, которое освободила карточка (справа)."""
+    def _hint_geometry(self, w: int, h: int, child) -> tuple:
+        """Центр корзины и связанные величины. Общая для рисования и проверки попадания,
+        чтобы курсор «видел» корзину ровно там, где она нарисована.
+        Возвращает (cx, cy, y0, y1, reveal, fade)."""
         reveal = self._dx * w
         y0 = float(max(0, child.get_margin_top()))
         y1 = float(h - max(0, child.get_margin_bottom()))
         fade = 1.0 - clamp((self._dx - 0.6) / 0.35)
+        cx = w - min(reveal / 2.0, TRASH_INSET)
+        return cx, (y0 + y1) / 2.0, y0, y1, reveal, fade
+
+    def _draw_hint(self, cr, w: int, h: int, child) -> None:
+        """Круг с корзиной в месте, которое освободила карточка (справа)."""
+        cx, cy, y0, y1, reveal, fade = self._hint_geometry(w, h, child)
         r = min(17.0 * (1.16 if self._armed else 1.0), (y1 - y0) / 2.0 - 1.0, reveal / 2.0 - 3.0)
         if r < 3 or fade <= 0.0:
             return
         p = clamp(self._dx / self._arm_at)
-        cx, cy = w - min(reveal / 2.0, 34.0), (y0 + y1) / 2.0
         cr.set_source_rgba(0.92, 0.34, 0.36, (1.0 if self._armed else 0.16 + 0.16 * p) * fade)
         cr.arc(cx, cy, r, 0, 2 * math.pi)
         cr.fill()
@@ -290,10 +330,16 @@ class HistoryEntry(Box):
         self.add(self._create_content())
 
     def _load_image(self, pixbuf) -> None:
+        server = self._server
+        # Шелл после перезапуска: на диске маркера нет (он прозрачный и не сохраняется),
+        # поэтому узнаём уведомление по имени приложения и берём маркер заново
+        if pixbuf is None and server.is_shell_app(self.notification.app_name):
+            pixbuf = server.shell_icon_pixbuf()
         if pixbuf is not None:
             self._apply_pixbuf(pixbuf)
-            path = self._thumb_path
-            submit_io_task(lambda: self._save_pixbuf_sync(pixbuf, path))
+            if not server.is_shell_pixbuf(pixbuf):   # прозрачный маркер на диск не пишем
+                path = self._thumb_path
+                submit_io_task(lambda: self._save_pixbuf_sync(pixbuf, path))
             return
         # Миниатюра читается с диска только когда карточка впервые стала видимой
         self._map_handler = self.connect("map", self._on_first_map)

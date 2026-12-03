@@ -68,10 +68,8 @@ hl.bind("F10", hl.dsp.exec_cmd("wpctl set-volume -l 1 @DEFAULT_AUDIO_SOURCE@ 10%
 hl.bind("SUPER + SHIFT + E", hl.dsp.exec_cmd("killall vidgex-shell; python3 ~/.config/hypr/Vidgex-Shell/main.py; fabric-cli exec vidgex-shell 'app.set_css()'"))
 
 hl.bind("ALT + Q", hl.dsp.exec_cmd("fabric-cli exec vidgex-shell 'notch.toggle_notch(\"dashboard\")'"))
-hl.bind("ALT + W", hl.dsp.exec_cmd("fabric-cli exec vidgex-shell 'notch.toggle_notch(\"network_applet\")'"))
-hl.bind("ALT + E", hl.dsp.exec_cmd("fabric-cli exec vidgex-shell 'notch.toggle_notch(\"bluetooth\")'"))
-hl.bind("ALT + R", hl.dsp.exec_cmd("fabric-cli exec vidgex-shell 'notch.toggle_notch(\"player\")'"))
-hl.bind("ALT + T", hl.dsp.exec_cmd("fabric-cli exec vidgex-shell 'notch.toggle_notch(\"monitors\")'"))
+hl.bind("ALT + W", hl.dsp.exec_cmd("fabric-cli exec vidgex-shell 'notch.toggle_notch(\"player\")'"))
+hl.bind("ALT + E", hl.dsp.exec_cmd("fabric-cli exec vidgex-shell 'notch.toggle_notch(\"monitors\")'"))
 
 hl.bind("Print",   hl.dsp.exec_cmd("fabric-cli exec vidgex-shell 'toolbox.toggle_camera()'"))
 

@@ -6,85 +6,24 @@ span: str = f"<span font-family='{font_family}' font-weight='{font_weight}'>"
 # ══════════════════════════════════════════════════════════════════════════════
 #  CHEVRONS / CARETS
 # ══════════════════════════════════════════════════════════════════════════════
-chevron_up: str = "&#xea62;"
-chevron_down: str = "&#xea5f;"
 chevron_left: str = "&#xea60;"
 chevron_right: str = "&#xea61;"
-chevrons_up: str = "&#xea66;"
-chevrons_down: str = "&#xea63;"
-chevrons_left: str = "&#xea64;"
-chevrons_right: str = "&#xea65;"
-caret_up: str = "&#xea58;"
-caret_down: str = "&#xea56;"
-caret_left: str = "&#xea57;"
-caret_right: str = "&#xea59;"
-
-# ══════════════════════════════════════════════════════════════════════════════
-#  PANELS / NAVIGATION
-# ══════════════════════════════════════════════════════════════════════════════
-apps: str = "&#xf1fd;"
-dashboard: str = "&#xea87;"
-chat: str = "&#xf59f;"
-windows: str = "&#xefe6;"
-home: str = "&#xea8a;"
-menu: str = "&#xeaee;"
-menu_2: str = "&#xeb57;"
-dots: str = "&#xea95;"
-dots_vertical: str = "&#xea96;"
-grip_horizontal: str = "&#xec00;"
-grip_vertical: str = "&#xec01;"
-layout: str = "&#xeadb;"
-layout_board: str = "&#xef95;"
-layout_columns: str = "&#xeadd;"
-layout_dashboard: str = "&#xeade;"
-layout_grid: str = "&#xedab;"
-layout_list: str = "&#xeae1;"
-layout_sidebar: str = "&#xeae5;"
-sitemap: str = "&#xeb21;"
-layout_tiling: str = "&#xef94;"
-layout_float: str = "&#xee92;"
 
 # ══════════════════════════════════════════════════════════════════════════════
 #  BAR / TOOLBOX
 # ══════════════════════════════════════════════════════════════════════════════
-colorpicker: str = "&#xebe6;"
-media: str = "&#xf00d;"
-toolbox: str = "&#xebca;"
 ssfull: str = "&#xeaea;"
 ssregion: str = "&#xf201;"
 sswindow: str = "&#xec3c;"
-screenshots: str = "&#xeb0a;"
 screenrecord: str = "&#xed22;"
-recordings: str = "&#xeafa;"
 ocr: str = "&#xfcc3;"
-gamemode: str = "&#xf026;"
-gamemode_off: str = "&#xf111;"
 
 # ══════════════════════════════════════════════════════════════════════════════
 #  ACTIONS
 # ══════════════════════════════════════════════════════════════════════════════
-close: str = "&#xeb55;"
 plus: str = "&#xeb0b;"
 minus: str = "&#xeaf2;"
-search: str = "&#xeb1c;"
-filter: str = "&#xeabd;"
-edit: str = "&#xea98;"
-copy: str = "&#xea7a;"
-cut: str = "&#xea7c;"
-paste: str = "&#xeaf5;"
 save: str = "&#xfdb0;"
-undo: str = "&#xeb45;"
-redo: str = "&#xeb0e;"
-send: str = "&#xeb1b;"
-share: str = "&#xeb21;"
-maximize: str = "&#xeaeb;"
-minimize: str = "&#xeaec;"
-click: str = "&#xef51;"
-drag_drop: str = "&#xeb75;"
-adjust: str = "&#xea03;"
-adjustments: str = "&#xea04;"
-adjustments_horizontal: str = "&#xec41;"
-adjustments_off: str = "&#xf0ce;"
 
 # ══════════════════════════════════════════════════════════════════════════════
 #  CIRCLES / SYSTEM MONITORS
@@ -94,23 +33,6 @@ disk: str = "&#xea88;"
 memory: str = "&#xfa97;"
 cpu: str = "&#xef8e;"
 gpu: str = "&#xf233;"
-activity: str = "&#xed23;"
-chart_line: str = "&#xea5b;"
-chart_bar: str = "&#xea59;"
-chart_pie: str = "&#xea5c;"
-gauge: str = "&#xeabe;"
-percentage: str = "&#xeb07;"
-
-# ══════════════════════════════════════════════════════════════════════════════
-#  AICHAT
-# ══════════════════════════════════════════════════════════════════════════════
-reload: str = "&#xf3ae;"
-detach: str = "&#xea99;"
-robot: str = "&#xf219;"
-brain: str = "&#xeac3;"
-bulb: str = "&#xea3f;"
-sparkles: str = "&#xf6d7;"
-wand: str = "&#xebcb;"
 
 # ══════════════════════════════════════════════════════════════════════════════
 #  WALLPAPERS
@@ -323,29 +245,6 @@ folder_off: str = "&#xf137;"
 folder_plus: str = "&#xeabb;"
 folders: str = "&#xeabe;"
 
-# ══════════════════════════════════════════════════════════════════════════════
-#  USER / PEOPLE
-# ══════════════════════════════════════════════════════════════════════════════
-user: str = "&#xeb4d;"
-user_off: str = "&#xf190;"
-user_plus: str = "&#xeb4e;"
-user_check: str = "&#xeb50;"
-users: str = "&#xeb4e;"
-
-# ══════════════════════════════════════════════════════════════════════════════
-#  COMMUNICATION
-# ══════════════════════════════════════════════════════════════════════════════
-bulb: str = "&#xea51;"
-mail: str = "&#xeae5;"
-mail_off: str = "&#xf14e;"
-message: str = "&#xeaf1;"
-message_circle: str = "&#xeaf1;"
-message_dots: str = "&#xeaf3;"
-message_off: str = "&#xf14f;"
-messages: str = "&#xeb6c;"
-phone: str = "&#xeb09;"
-phone_call: str = "&#xeb0a;"
-phone_off: str = "&#xeb0c;"
 
 # ══════════════════════════════════════════════════════════════════════════════
 #  TIME / CALENDAR

@@ -11,7 +11,7 @@ from fabric.widgets.label import Label
 from fabric.widgets.scrolledwindow import ScrolledWindow
 from fabric.widgets.stack import Stack
 
-import services.icons as icons
+import services.Icons.icons as icons
 from services.bluetooth import bluez, KnownStore, GhostDevice, get_dev_name, display_name, Subscriptions
 
 

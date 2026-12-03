@@ -18,7 +18,7 @@ from fabric.widgets.label import Label
 from fabric.widgets.scrolledwindow import ScrolledWindow
 from fabric.widgets.stack import Stack
 
-import services.icons as icons
+import services.Icons.icons as icons
 from services.network import Subscriptions, strength_icon, cancel_source as _cancel, has_ssid
 
 

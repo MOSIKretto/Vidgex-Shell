@@ -11,7 +11,6 @@ from modules.Notch.MainWindow.MusicPlayer.mixer import MixerSection
 from modules.Notch.MainWindow.MusicPlayer.musicLibrary import TrackList
 
 
-_GAP = 8
 _AUDIO_SIGNALS = ("changed", "stream-added", "stream-removed")
 
 class Player(Box):
@@ -30,7 +29,7 @@ class Player(Box):
         super().__init__(
             name="dash-player",
             orientation="h",
-            spacing=_GAP,
+            spacing=8,
             homogeneous=False,
             h_align="fill",
             v_align="fill",
@@ -58,7 +57,7 @@ class Player(Box):
         left_col = Box(
             name="player-left",
             orientation="v",
-            spacing=_GAP,
+            spacing=8,
             h_align="fill",
             v_align="fill",
             h_expand=True,
@@ -113,7 +112,7 @@ class Player(Box):
         return Box(
             name="mixer-row",
             orientation="h",
-            spacing=_GAP,
+            spacing=8,
             h_expand=True,
             v_expand=True,
             homogeneous=False,

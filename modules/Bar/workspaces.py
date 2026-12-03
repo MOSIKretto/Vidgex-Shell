@@ -8,7 +8,6 @@ from gi.repository import Gdk, GLib
 
 from modules.Bar.Workspaces.axis import AxisWindow
 from modules.Bar.Workspaces.bars import (
-    REVEAL_MS,
     LeftWorkspaces,
     LifecycleMixin,
     TopWorkspaces,
@@ -16,7 +15,6 @@ from modules.Bar.Workspaces.bars import (
     set_matrix_dims,
     set_matrix_order,
 )
-from services.corners import MyCorner
 from services.wayland import WaylandWindow as Window
 
 
@@ -29,9 +27,6 @@ __all__ = [
     "set_matrix_dims",
     "set_matrix_order",
 ]
-
-def _corner_box(name: str) -> Box:
-    return Box(name=name, h_align="start", v_align="start", children=[MyCorner("top-left")])
 
 
 class SideBarWindow(LifecycleMixin, Window):
@@ -63,7 +58,7 @@ class SideBarWindow(LifecycleMixin, Window):
         self._connect(self, "map", self._on_map)
         if self.conn is not None and self.conn.ready:
             self._schedule_occlusion()
-        self.ws.sync_joint()
+            self.ws.sync_joint()
 
     def _cancel_timers(self):
         self._ws_switch_timer_id = self._cancel_source(self._ws_switch_timer_id)
@@ -106,7 +101,6 @@ class SideBarWindow(LifecycleMixin, Window):
             return
         self._is_hidden = hidden
         self.revealer.set_reveal_child(not hidden)
-        self._sync_top_corner()
         self.ws.sync_joint()
 
     def _set_fullscreen(self, fullscreen: bool):
@@ -117,11 +111,6 @@ class SideBarWindow(LifecycleMixin, Window):
 
     def _sync_activator_visibility(self):
         self.activator.set_visible(self.ws.has_multiple_rows or self._force_revealed)
-
-    def _sync_top_corner(self):
-        self.revealer_top_corner.set_reveal_child(
-            self.ws.has_multiple_cols or self._force_revealed or self._is_hidden
-        )
 
     def _resolve_static_visibility(self) -> bool:
         if not self.ws.has_multiple_rows and not self._force_revealed:
@@ -137,7 +126,6 @@ class SideBarWindow(LifecycleMixin, Window):
             return
         self._last_row = self.ws.get_active_row(ws)
         self._sync_activator_visibility()
-        self._sync_top_corner()
         self._schedule_occlusion()
 
     def set_force_revealed(self, force: bool):
@@ -145,33 +133,23 @@ class SideBarWindow(LifecycleMixin, Window):
             return
         self._force_revealed = force
         self._sync_activator_visibility()
-        self._sync_top_corner()
         self._schedule_occlusion()
 
     def _init_ui(self):
-        self.bottom_corner = _corner_box("sidebar-bottom-corner")
         self.panel_col = Box(
             orientation="v",
             h_align="start",
             v_align="start",
-            children=[self.ws, self.bottom_corner],
+            children=[self.ws],
         )
         self._connect(self.panel_col, "size-allocate", self._on_panel_size_allocate)
 
         self.revealer = Revealer(
             name="sidebar-revealer",
             transition_type="slide-right",
-            transition_duration=REVEAL_MS,
+            transition_duration=480,
             child_revealed=not self._is_hidden,
             child=self.panel_col,
-        )
-
-        self.top_corner = _corner_box("sidebar-top-corner")
-        self.revealer_top_corner = Revealer(
-            transition_type="slide-down",
-            transition_duration=200,
-            child_revealed=(self.ws.has_multiple_cols or self._force_revealed or self._is_hidden),
-            child=self.top_corner,
         )
 
         self.wrapper = Box(
@@ -179,7 +157,7 @@ class SideBarWindow(LifecycleMixin, Window):
             orientation="h",
             h_align="start",
             v_align="start",
-            children=[self.revealer, self.revealer_top_corner],
+            children=[self.revealer],
         )
 
         self.activator = Box(style="background: transparent;")

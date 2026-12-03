@@ -12,7 +12,7 @@ from gi.repository import GLib, Gtk, Pango
 
 from fabric.widgets.box import Box
 
-from services.list import WheelList
+from services.widgets.list import WheelList
 
 from modules.Notch.MainWindow.Monitors.devices import Mon
 from modules.Notch.MainWindow.Monitors.Settings.breakout import Breakout

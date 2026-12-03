@@ -2,16 +2,12 @@ import json
 import math
 import subprocess
 import time
-
+import cairo
 
 import gi
 gi.require_version('Gst', '1.0')
 gi.require_version('Gtk', '3.0')
-
-
-import cairo
 from gi.repository import Gst, GLib, Gtk
-
 
 from modules.Notch.MainWindow.Dashboard.Controls.volume import Volume
 

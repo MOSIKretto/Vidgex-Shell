@@ -12,7 +12,7 @@ from gi.repository import GLib, NM
 
 from fabric.core.service import Property, Service, Signal
 
-import services.icons as icons
+import services.Icons.icons as icons
 
 
 _SEC = getattr(NM, "80211ApSecurityFlags")

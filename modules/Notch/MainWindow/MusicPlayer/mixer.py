@@ -7,7 +7,7 @@ from fabric.widgets.label import Label
 from fabric.widgets.scale import Scale
 from fabric.widgets.scrolledwindow import ScrolledWindow
 
-from services.list import WheelList
+from services.widgets.list import WheelList
 
 
 _MUTED_CLASS = "muted"

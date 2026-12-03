@@ -2,7 +2,7 @@ from fabric.widgets.box import Box
 from fabric.widgets.button import Button
 from fabric.widgets.label import Label
 
-import services.icons as icons
+import services.Icons.icons as icons
 from services.network import (
     DISCONNECTED, WifiIconState, connected_ssid, short_ssid,
     subscribe as net_sub, unsubscribe as net_unsub, fmt_speed_short,

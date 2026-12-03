@@ -1,6 +1,6 @@
 from modules.Notch.MainWindow.Dashboard.Controls.common import BaseIconButton, BaseSmoothSlider
 
-import services.icons as icons
+import services.Icons.icons as icons
 from services.Controls.volume import Volume
 
 

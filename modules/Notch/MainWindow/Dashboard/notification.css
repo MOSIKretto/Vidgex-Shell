@@ -224,3 +224,8 @@
 
 #side-glyph-left,
 #side-glyph-right { color: var(--primary); }
+
+.notification-shell-icon {
+    color: var(--primary);
+    font-size: 32px;
+}

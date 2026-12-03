@@ -1,7 +1,7 @@
 import gi
 gi.require_version("Gtk", "3.0")
-
 from gi.repository import Gtk
+
 from fabric.widgets.box import Box
 from fabric.widgets.stack import Stack
 

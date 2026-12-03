@@ -16,7 +16,7 @@ from gi.repository import GLib, Gio, Gdk, Gtk, PangoCairo
 
 
 from services.bluetooth import Subscriptions, battery_percentage, device_slot
-import services.icons as icons
+import services.Icons.icons as icons
 
 
 _POWER_SUPPLY_DIR = "/sys/class/power_supply"

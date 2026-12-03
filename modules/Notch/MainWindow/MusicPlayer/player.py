@@ -22,7 +22,8 @@ from fabric.widgets.label import Label
 from fabric.widgets.overlay import Overlay
 from fabric.widgets.stack import Stack
 
-import services.icons as icons
+import services.Icons.icons as icons
+
 from modules.Notch.MainWindow.MusicPlayer.Player.mpris import MprisPlayer, MprisPlayerManager
 from modules.Notch.MainWindow.MusicPlayer.Player.circleImage import CircleImage
 from modules.Notch.MainWindow.MusicPlayer.Player.visualizer import Visualizer

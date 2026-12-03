@@ -14,7 +14,7 @@ from fabric.widgets.label import Label
 from fabric.widgets.revealer import Revealer
 from fabric.widgets.scrolledwindow import ScrolledWindow
 
-import services.icons as icons
+import services.Icons.icons as icons
 
 
 _TRACK_NUM_RE = re.compile(r"^(\d+[\s.\-_]+)+")

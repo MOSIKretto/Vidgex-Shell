@@ -13,7 +13,7 @@ from fabric.widgets.scale import Scale
 
 from gi.repository import GLib
 
-from services import icons
+from services.Icons import icons
 
 
 _prov: "MetricsProvider | None" = None

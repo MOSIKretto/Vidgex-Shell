@@ -11,9 +11,9 @@ from fabric.widgets.box import Box
 from fabric.widgets.button import Button
 from fabric.widgets.label import Label
 
-import services.icons as icons
+import services.Icons.icons as icons
 from services.network import NetworkClient, Subscriptions, WifiIconState, short_ssid
-from services.timer import TimerSplitButton, _cancel, _dis, _content
+from services.widgets.timer import TimerSplitButton, _cancel, _dis, _content
 
 from modules.Notch.MainWindow.Dashboard.Buttons.caffeine import Caffeine
 from modules.Notch.MainWindow.Dashboard.Buttons.workTime import WorkTime

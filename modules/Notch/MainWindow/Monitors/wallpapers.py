@@ -5,16 +5,16 @@ import math
 import os
 from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
-
 import cairo
-import gi
 
+import gi
 gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
 gi.require_version("GdkPixbuf", "2.0")
 from gi.repository import Gdk, GdkPixbuf, GLib, Gtk, Pango
 
 from modules.Notch.MainWindow.Monitors.Wallpapers import switch
+
 
 __all__ = [
     "WallpaperCarousel",
