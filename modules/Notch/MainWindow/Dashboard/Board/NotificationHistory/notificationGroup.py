@@ -5,7 +5,7 @@ import gi
 gi.require_version("Gdk", "3.0")
 gi.require_version("Gtk", "3.0")
 from fabric.widgets.box import Box
-from gi.repository import Gdk, GLib, Gtk
+from gi.repository import Gdk, Gtk
 
 from .historyEntry import ANIM_SEC, CardSlide, clamp, ease_in_out
 from .historyStorage import SwipeGesture

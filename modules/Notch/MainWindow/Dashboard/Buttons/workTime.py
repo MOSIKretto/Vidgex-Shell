@@ -1,8 +1,15 @@
 from gi.repository import Gio, GLib
 
+from fabric.widgets.box import Box
+from fabric.widgets.label import Label
+
+import services.Icons.icons as icons
+from services.widgets.timer import TimerSplitButton
+
 
 _session_bus: Gio.DBusConnection | None = None
 _pending_break_requests: list = []
+
 
 def _send_break_notification(bus: Gio.DBusConnection) -> None:
     bus.call(
@@ -13,6 +20,7 @@ def _send_break_notification(bus: Gio.DBusConnection) -> None:
         GLib.Variant("(susssasa{sv}i)", ("Vidgex-Shell", 0, "", "Work Time", "Take a break!", [], {}, -1)),
         None, Gio.DBusCallFlags.NONE, -1, None, None,
     )
+
 
 def _on_session_bus_ready(_source, result) -> None:
     global _session_bus
@@ -27,6 +35,7 @@ def _on_session_bus_ready(_source, result) -> None:
     for request in pending:
         request(_session_bus)
 
+
 def _notify_break() -> None:
     if _session_bus is not None:
         _send_break_notification(_session_bus)
@@ -36,7 +45,7 @@ def _notify_break() -> None:
         Gio.bus_get(Gio.BusType.SESSION, None, _on_session_bus_ready)
 
 
-class WorkTime:
+class WorkTimer:
     __slots__ = ("update_callback", "remaining", "WORK_TIME", "_timer_id")
 
     def __init__(self, update_callback=None, work_time: int = 3600):
@@ -99,3 +108,63 @@ class WorkTime:
             return "Disabled"
         mins, secs = divmod(self.remaining, 60)
         return f"Work {mins:02d}:{secs:02d}"
+
+
+class WorkTime(TimerSplitButton):
+    def __init__(self):
+        self._work_time = WorkTimer(update_callback=self._on_work_time_update)
+        super().__init__(
+            name_prefix="work-time",
+            icon_markup=icons.clock,
+            title_widget=Box(
+                orientation="v", h_align="start", v_align="center",
+                children=(
+                    Label(name="work-time-label", label="Work",
+                          xalign=0, h_align="start", justification="left"),
+                    Label(name="work-time-label", label="Time",
+                          xalign=0, h_align="start", justification="left"),
+                ),
+            ),
+            default_seconds=self._work_time.WORK_TIME,
+        )
+        self._push_duration()
+        self.update_state()
+
+    def _push_duration(self) -> None:
+        self._work_time.WORK_TIME = self._duration
+        self._work_time.remaining = self._duration
+
+    def _on_status_click(self, *_):
+        self._work_time.toggle()
+        self.update_state()
+
+    def _on_work_time_update(self, status_text: str, is_running: bool):
+        if self._destroyed:
+            return
+        self._is_running = is_running
+        self._remaining = self._work_time.remaining
+        self._dis_ui(not is_running)
+        self.update_timer_display()
+        if is_running:
+            self._trigger_tick_pulse()
+
+    def _on_timer_scroll(self, widget, event) -> bool:
+        if self._is_running:
+            return True
+        res = super()._on_timer_scroll(widget, event)
+        self._push_duration()
+        return res
+
+    def update_state(self, *_):
+        is_run = self._work_time.is_running
+        self._is_running = is_run
+        self._dis_ui(not is_run)
+        self._remaining = self._work_time.remaining if is_run else self._duration
+        self.update_timer_display()
+        return False
+
+    def cleanup(self):
+        if self._destroyed:
+            return
+        super().cleanup()
+        self._work_time.stop()

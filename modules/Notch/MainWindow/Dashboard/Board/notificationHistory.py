@@ -1,8 +1,5 @@
-import locale
-import os
 from datetime import date, datetime, timedelta
 from functools import partial
-
 
 from fabric.widgets.box import Box
 from fabric.widgets.button import Button
@@ -11,10 +8,8 @@ from fabric.widgets.label import Label
 from fabric.widgets.scrolledwindow import ScrolledWindow
 from gi.repository import GLib, Gtk
 
-
 import services.Icons.icons as icons
 from services.Demons.Notifications.notificationServer import NotificationServer
-
 
 from modules.Notch.MainWindow.Dashboard.Board.NotificationHistory.historyEntry import (
     ANIM_MS,
@@ -37,32 +32,20 @@ from modules.Notch.MainWindow.Dashboard.Board.NotificationHistory.notificationGr
     unparent,
 )
 
-
-try:
-    locale.setlocale(locale.LC_TIME, "")
-except locale.Error:  # локаль из окружения не установлена в системе
-    pass
-
-
-# Локаль не меняется во время работы — определяем один раз
-_IS_RU = (locale.getlocale(locale.LC_TIME)[0] or os.environ.get("LANG", "")).lower().startswith("ru")
-_TODAY, _YESTERDAY = ("Сегодня", "Вчера") if _IS_RU else ("Today", "Yesterday")
-
-# Clear All: каскад. Длительность каждой анимации — ANIM_MS; здесь только сдвиги между стартами.
-_STEP_GROUP = ANIM_MS // 2     # следующая группа стартует, когда предыдущая прошла половину пути
-_STEP_HEADER = ANIM_MS // 4    # заголовок даты уходит быстрее, чем группа, и не задерживает каскад
-_REMOVE_GAP = 40               # запас после конца анимации до реального удаления данных
+_TODAY, _YESTERDAY = "Today", "Yesterday"
+_STEP_GROUP = ANIM_MS // 2
+_STEP_HEADER = ANIM_MS // 4
+_REMOVE_GAP = 40
 
 
 def _is_expired(dt: datetime) -> bool:
-    """Храним только сегодня и вчера."""
     return dt.date() < date.today() - timedelta(days=1)
 
 
 def _parse_time(value) -> datetime | None:
     try:
         return datetime.fromisoformat(value)
-    except (TypeError, ValueError):  # пустая или повреждённая запись в файле истории
+    except (TypeError, ValueError):
         return None
 
 
@@ -80,7 +63,6 @@ def _app_key(app_name) -> str:
 
 
 def _drop(sid: int) -> int:
-    """Снимает GLib-источник (если есть) и возвращает 0 для присваивания обратно."""
     if sid:
         GLib.source_remove(sid)
     return 0
@@ -94,11 +76,11 @@ class NotificationHistory(Box):
         self.containers_by_id: dict[str, Box] = {}
         self.groups: dict[str, NotificationGroup] = {}
         self.persistent_notifications: list[dict] = []
-        self._headers: dict[str, CardSlide] = {}      # заголовки дат по категории
-        self._dirty: set[str] = set()                 # группы, у которых надо обновить колоду
-        self._revive: set[str] = set()                # группы, вернувшиеся на экран во время ухода
-        self._loading = True    # UI ещё достраивается из файла (пустое состояние не показываем)
-        self._merged = False    # файл прочитан и слит со списком: только после этого можно писать
+        self._headers: dict[str, CardSlide] = {}
+        self._dirty: set[str] = set()
+        self._revive: set[str] = set()
+        self._loading = True
+        self._merged = False
         self._clearing = self._dead = False
         self._save_id = self._midnight_id = self._flush_id = 0
         self._clear_sources: set[int] = set()
@@ -114,7 +96,6 @@ class NotificationHistory(Box):
         self.connect("unmap", lambda *_: setattr(self, "_midnight_id", _drop(self._midnight_id)))
         GLib.idle_add(self._start_loading, priority=GLib.PRIORITY_LOW)
 
-    # ───────────────────────────── UI ─────────────────────────────
     def _build_ui(self) -> None:
         self.dnd_btn = Button(name="nhh-dnd", on_clicked=self._on_dnd_clicked,
                               child=Label(name="nhh-dnd-label", markup=icons.notifications_off))
@@ -128,8 +109,6 @@ class NotificationHistory(Box):
                               children=(self.dnd_btn, self.clear_btn)),),
         )
         header.set_margin_bottom(8)
-        # spacing=0: зазоры лежат внутри слайдов; v_align=start: список занимает естественную
-        # высоту и прижат к верху, как раньше в вертикальном Box
         self.notifications_list = Box(name="notifications-list", orientation="vertical",
                                       spacing=0, v_align="start")
         self.notifications_list.set_size_request(320, -1)
@@ -140,8 +119,6 @@ class NotificationHistory(Box):
         self.no_notifications_box = Box(
             name="no-notifications-box", orientation="v", spacing=12, v_align="center",
             h_align="center", v_expand=True, h_expand=True, children=(icon, text))
-        # Список и заглушка — страницы Gtk.Stack: crossfade рисует сам GTK по такту кадров,
-        # своих таймеров нет; в немаппленном состоянии переход мгновенный
         self._pages = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE,
                                 transition_duration=ANIM_MS, hhomogeneous=False, vhomogeneous=False)
         self._pages.add(self.notifications_list)
@@ -162,10 +139,9 @@ class NotificationHistory(Box):
             return
         on = bool(self._server.dnd)
         (self.dnd_btn.add_style_class if on else self.dnd_btn.remove_style_class)("pressed")
-        self.dnd_btn.set_tooltip_text(f"Notifications: {'off' if on else 'on'}")  # DND вкл → уведомления выкл
+        self.dnd_btn.set_tooltip_text(f"Notifications: {'off' if on else 'on'}")
 
     def set_clear_busy(self, on: bool) -> None:
-        """Анимация scanning-shine на кнопке очистки."""
         for w in (self.clear_btn, self.clear_btn.get_child()):
             (w.add_style_class if on else w.remove_style_class)("scanning")
 
@@ -176,7 +152,6 @@ class NotificationHistory(Box):
             self._pages.set_visible_child(page)
         self.clear_btn.set_sensitive(bool(self.containers))
 
-    # ───────────────────── заголовки дат и порядок ─────────────────────
     def _make_header(self, category: str) -> CardSlide:
         slide = CardSlide()
         slide.set_name("notification-date-slot")
@@ -190,7 +165,6 @@ class NotificationHistory(Box):
         slide.destroy()
 
     def _lonely_header(self, group: NotificationGroup) -> CardSlide | None:
-        """Заголовок даты, у которого эта группа последняя (уходит вместе с ней)."""
         cat = _category(group.latest_arrival_time)
         if any(g is not group and g.latest_arrival_time and _category(g.latest_arrival_time) == cat
                for g in self.groups.values()):
@@ -198,7 +172,6 @@ class NotificationHistory(Box):
         return self._headers.get(cat)
 
     def _layout(self) -> list:
-        """Приводит список к актуальному порядку; возвращает заголовки, которые надо показать анимацией."""
         cats: dict[str, list] = {}
         for g in self.groups.values():
             if g.latest_arrival_time:
@@ -211,7 +184,7 @@ class NotificationHistory(Box):
             if header is None:
                 header = self._headers[cat] = self._make_header(cat)
                 shown.append(header)
-            elif header.exiting:       # заголовок уезжал, а для его даты пришло новое уведомление
+            elif header.exiting:
                 header.reset()
                 shown.append(header)
             order.append(header)
@@ -221,7 +194,7 @@ class NotificationHistory(Box):
             if widget.get_parent() is None:
                 lst.pack_start(widget, False, False, 0)
                 widget.show_all()
-        if lst.get_children() != order:    # порядок трогаем, только если он действительно сменился
+        if lst.get_children() != order:
             for i, widget in enumerate(order):
                 lst.reorder_child(widget, i)
         return shown
@@ -239,7 +212,6 @@ class NotificationHistory(Box):
         return None, None
 
     def _mark(self, app: str | None = None) -> None:
-        """Всплеск добавлений/удалений схлопывается в один проход _flush до перерисовки."""
         if app is not None:
             self._dirty.add(app)
         if not self._flush_id:
@@ -256,7 +228,7 @@ class NotificationHistory(Box):
             group.update_display(self.containers_by_id)
         shown = self._layout()
         self._update_empty_state()
-        for header in shown:               # анимации — когда всё уже в дереве
+        for header in shown:
             header.play_enter()
         for group in groups:
             group.play_pending()
@@ -274,9 +246,7 @@ class NotificationHistory(Box):
         unparent(group)
         group.destroy()
 
-    # ───────────────────── карточки и свайп ─────────────────────
     def _make_container(self, entry: HistoryEntry, arrival: datetime, fresh: bool) -> Box:
-        # Время — в строке заголовка карточки, после имени приложения и счётчика
         entry.header.add(Box(name="notif-sep"))
         entry.header.add(Label(name="notif-time-label", label=arrival.strftime("%H:%M"), v_align="center"))
         entry.set_hexpand(True)
@@ -284,7 +254,6 @@ class NotificationHistory(Box):
         slide = CardSlide()
         slide.set_hexpand(True)
         slide.add(card)
-        # Область жеста стоит снаружи слайда и не двигается (иначе события тачпада пропадут)
         area = Gtk.EventBox()
         area.set_hexpand(True)
         area.add(slide)
@@ -296,8 +265,6 @@ class NotificationHistory(Box):
         return container
 
     def _on_swipe_commit(self, uuid: str) -> None:
-        """Пользователь отпустил карточку за порогом (или бросил) — доводим удаление.
-        Вызывается строго при отпускании: до этого карточка живёт и её можно вернуть."""
         container = self.containers_by_id.get(uuid)
         if self._dead or container is None:
             return
@@ -312,12 +279,11 @@ class NotificationHistory(Box):
         if group.get_notification_count() > 1:
             slide.play_exit(done=finish)
             return
-        # Последняя карточка: смещение и индикатор переходят на всю группу — без скачка
         offset, (arm_at, _armed) = slide.offset, slide.hint_state()
         slide.reset()
         gslide = group.slide
         gslide.set_offset(offset)
-        gslide.set_hint_state(arm_at, True)       # отпустили — значит «взведено»
+        gslide.set_hint_state(arm_at, True)
         header = self._lonely_header(group)
         if header is not None:
             header.play_exit(snappy=True)
@@ -327,7 +293,6 @@ class NotificationHistory(Box):
         if uuid in self.containers_by_id:
             self._remove_ids((uuid,))
 
-    # ─────────────────────── добавление / удаление ───────────────────────
     def _on_notification_added(self, server, notif_id: int) -> None:
         self.add_notification(server.get_data(notif_id))
 
@@ -339,7 +304,7 @@ class NotificationHistory(Box):
                   "app_name": data.app_name, "timestamp": data.timestamp.isoformat()}
         self.persistent_notifications.insert(0, record)
         self._schedule_save()
-        if len(self.containers) >= MAX_NOTIFICATION_HISTORY:   # вытесняем самые старые (в конце списка)
+        if len(self.containers) >= MAX_NOTIFICATION_HISTORY:
             self._remove_ids([c.notification_box.uuid for c in self.containers[MAX_NOTIFICATION_HISTORY - 1:]])
         entry = HistoryEntry(HistoricalNotification(**record), self._server, pixbuf=data.thumbnail)
         container = self._make_container(entry, data.timestamp, fresh=True)
@@ -350,7 +315,6 @@ class NotificationHistory(Box):
         self._mark(app)
 
     def _remove_ids(self, ids) -> None:
-        """Единственный путь удаления: данные, карточки, группы; раскладка — в _flush."""
         ids = set(ids)
         if self._dead or not ids:
             return
@@ -372,7 +336,6 @@ class NotificationHistory(Box):
                 del self.groups[app]
                 self._destroy_group(group)
                 continue
-            # Пока группа уезжала, в неё пришло новое уведомление: возвращаем её на экран
             if group.is_exiting:
                 group.slide.reset()
                 self._revive.add(app)
@@ -381,7 +344,6 @@ class NotificationHistory(Box):
         self._schedule_save()
 
     def delete_historical_notification(self, note_id: str, container: Box) -> None:
-        # container оставлен ради публичной сигнатуры: карточка находится по note_id
         self._remove_ids((note_id,))
 
     def clear_history_for_app(self, app_name: str) -> None:
@@ -389,29 +351,28 @@ class NotificationHistory(Box):
         if group is not None:
             self._remove_ids(tuple(group.notification_ids))
 
-    # ───────────────────────────── Clear All ─────────────────────────────
     def clear_history(self, *_) -> None:
         if self._dead or self._clearing or not self.containers:
             return
         if self._loading or not self.groups:
-            self._remove_ids(tuple(self.containers_by_id))   # мгновенно, без анимации
+            self._remove_ids(tuple(self.containers_by_id))
             clear_all_notification_images()
             return
         self._clearing = True
         self.set_clear_busy(True)
         adj = self.scroll.get_vadjustment()
-        adj.set_value(adj.get_lower())            # чтобы анимацию было видно
+        adj.set_value(adj.get_lower())
         t = last = shown = 0
         tail: list[int] = []
         for widget in self.notifications_list.get_children():
             is_group = isinstance(widget, NotificationGroup)
             ids = tuple(widget.notification_ids) if is_group else ()
-            if shown >= 6:                        # дальше шести групп — без анимации
+            if shown >= 6:
                 tail.extend(ids)
                 continue
             self._after(t, self._clear_start, widget, is_group)
             if is_group:
-                end = t + ANIM_MS + _REMOVE_GAP   # полная анимация ухода + запас до удаления
+                end = t + ANIM_MS + _REMOVE_GAP
                 self._after(end, self._clear_finish, widget, ids)
                 last = max(last, end)
             t += _STEP_GROUP if is_group else _STEP_HEADER
@@ -446,7 +407,6 @@ class NotificationHistory(Box):
         if not self.containers:
             clear_all_notification_images()
 
-    # ───────────────────────────── загрузка ─────────────────────────────
     def _start_loading(self) -> bool:
         if self._dead:
             return GLib.SOURCE_REMOVE
@@ -457,20 +417,20 @@ class NotificationHistory(Box):
     def _on_loaded(self, loaded: list) -> bool:
         if self._dead:
             return GLib.SOURCE_REMOVE
-        start = len(self.persistent_notifications)    # то, что пришло, пока читался файл, уже в списке
+        start = len(self.persistent_notifications)
         known = {n["id"] for n in self.persistent_notifications}
-        changed = start > 0                           # новые уведомления ещё не записаны в файл
+        changed = start > 0
         for n in loaded:
             if not isinstance(n, dict) or n.get("id") in known:
                 continue
             parsed = _parse_time(n.get("timestamp"))
             if parsed is not None and _is_expired(parsed):
-                changed = True                        # просроченное не должно остаться в файле
+                changed = True
                 continue
             self.persistent_notifications.append(n)
         changed = changed or len(self.persistent_notifications) > MAX_NOTIFICATION_HISTORY
         del self.persistent_notifications[MAX_NOTIFICATION_HISTORY:]
-        self._merged = True                           # с этого момента запись безопасна
+        self._merged = True
         if changed:
             self._schedule_save()
         self._load_batch(self.persistent_notifications[start:], 0)
@@ -480,7 +440,7 @@ class NotificationHistory(Box):
     def _load_batch(self, notes: list, idx: int) -> bool:
         if self._dead:
             return GLib.SOURCE_REMOVE
-        for note in notes[idx:idx + 5]:               # по 5 записей за проход, чтобы не фризить UI
+        for note in notes[idx:idx + 5]:
             entry = HistoryEntry(HistoricalNotification(
                 id=note.get("id"), summary=note.get("summary", ""), body=note.get("body", ""),
                 app_name=note.get("app_name", "Unknown"), timestamp=note.get("timestamp")), self._server)
@@ -503,17 +463,15 @@ class NotificationHistory(Box):
         self._layout()
         self._update_empty_state()
 
-    # ───────────────────────── смена суток ─────────────────────────
     def _check_day(self) -> None:
         today = date.today()
         if today == self._today or self._clearing:
             return
         self._today = today
         self._remove_ids([c.notification_box.uuid for c in self.containers if _is_expired(c.arrival_time)])
-        self._layout()                # «Сегодня» → «Вчера»: категории пересчитываются из дат групп
+        self._layout()
 
     def _on_map(self, *_) -> None:
-        # Дата проверяется, когда список виден; единственный таймер — до ближайшей полуночи
         self._check_day()
         self._arm_midnight()
 
@@ -530,11 +488,8 @@ class NotificationHistory(Box):
         self._arm_midnight()
         return GLib.SOURCE_REMOVE
 
-    # ───────────────────────────── сохранение ─────────────────────────────
     def _schedule_save(self) -> None:
-        # До слияния с файлом писать нельзя — затрём старую историю. Опрашивать готовность
-        # таймером не нужно: _on_loaded сам запланирует запись, если что-то накопилось.
-        if self._merged and not self._save_id:   # пачка изменений схлопывается в одну запись
+        if self._merged and not self._save_id:
             self._save_id = GLib.timeout_add_seconds(1, self._do_save, priority=GLib.PRIORITY_LOW)
 
     def _save_now(self) -> None:
@@ -557,8 +512,8 @@ class NotificationHistory(Box):
         self._clear_sources.clear()
         self._midnight_id = _drop(self._midnight_id)
         self._flush_id = _drop(self._flush_id)
-        if self._save_id:             # _save_id ставится только после слияния с файлом
-            self._save_now()          # финальная запись только если есть несохранённые изменения
+        if self._save_id:
+            self._save_now()
         self._save_id = _drop(self._save_id)
         for c in self.containers:
             c.destroy()
