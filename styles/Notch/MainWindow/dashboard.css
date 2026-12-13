@@ -1,11 +1,11 @@
-@import url("./modules/Notch/MainWindow/Dashboard/buttons.css");
-@import url("./modules/Notch/MainWindow/Dashboard/calendar.css");
-@import url("./modules/Notch/MainWindow/Dashboard/controls.css");
-@import url("./modules/Notch/MainWindow/Dashboard/metrics.css");
-@import url("./modules/Notch/MainWindow/Dashboard/systemtray.css");
-@import url("./modules/Notch/MainWindow/Dashboard/time.css");
-@import url("./modules/Notch/MainWindow/Dashboard/notification.css");
-@import url("./modules/Notch/MainWindow/Dashboard/board.css");
+@import url("./styles/Notch/MainWindow/Dashboard/buttons.css");
+@import url("./styles/Notch/MainWindow/Dashboard/calendar.css");
+@import url("./styles/Notch/MainWindow/Dashboard/controls.css");
+@import url("./styles/Notch/MainWindow/Dashboard/metrics.css");
+@import url("./styles/Notch/MainWindow/Dashboard/systemtray.css");
+@import url("./styles/Notch/MainWindow/Dashboard/time.css");
+@import url("./styles/Notch/MainWindow/Dashboard/notification.css");
+@import url("./styles/Notch/MainWindow/Dashboard/board.css");
 
 
 /* ==========================================================

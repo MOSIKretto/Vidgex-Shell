@@ -1,6 +1,6 @@
-@import url("./modules/Notch/MainWindow/dashboard.css");
-@import url("./modules/Notch/MainWindow/monitors.css");
-@import url("./modules/Notch/MainWindow/musicPlayer.css");
+@import url("./styles/Notch/MainWindow/dashboard.css");
+@import url("./styles/Notch/MainWindow/monitors.css");
+@import url("./styles/Notch/MainWindow/musicPlayer.css");
 
 
 #notch-box {

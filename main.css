@@ -1,5 +1,6 @@
-@import url("./modules/bar.css");
-@import url("./modules/notch.css");
+@import url("./styles/bar.css");
+@import url("./styles/notch.css");
+
 @import url("./services/Colors/colors.css");
 
 
