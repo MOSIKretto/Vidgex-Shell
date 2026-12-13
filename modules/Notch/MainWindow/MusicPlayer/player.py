@@ -28,6 +28,7 @@ from modules.Notch.MainWindow.MusicPlayer.Player.mpris import MprisPlayer, Mpris
 from modules.Notch.MainWindow.MusicPlayer.Player.circleImage import CircleImage
 from modules.Notch.MainWindow.MusicPlayer.Player.visualizer import Visualizer
 
+
 _LBL_H = 20
 _COVER_SIZE = 174
 _PROG_SIZE = 200
